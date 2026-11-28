@@ -24,7 +24,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY backend/pyproject.toml backend/uv.lock ./
-RUN uv sync --frozen --no-dev --no-install-project
+RUN UV_HTTP_TIMEOUT=300 uv sync --frozen --no-dev --no-install-project
 
 COPY backend/app ./app
 COPY --from=frontend-builder /build/frontend/dist ./static
