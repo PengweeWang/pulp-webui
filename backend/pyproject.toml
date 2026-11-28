@@ -1,0 +1,26 @@
+[project]
+name = "pulp-webui-backend"
+version = "0.1.0"
+description = "Backend API and package orchestration service for Pulp offline WebUI"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0",
+    "httpx>=0.28.0",
+    "packaging>=24.2",
+    "py-rattler>=0.20.0",
+    "pydantic-settings>=2.7.0",
+    "python-multipart>=0.0.20",
+    "uvicorn[standard]>=0.34.0",
+    "zstandard>=0.23.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.25.0",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]

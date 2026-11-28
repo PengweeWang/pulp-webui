@@ -1,0 +1,26 @@
+services:
+  pulp-webui:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: pulp-webui:latest
+    container_name: pulp-webui
+    restart: unless-stopped
+    ports:
+      - "8088:8088"
+    environment:
+      # Pulp 内部通信地址 (若与 pulp 在同一 compose 网络，可设为 http://pulp:80)
+      WEBUI_PULP_URL: "http://172.29.154.57:8086"
+      # 生成客户端配置命令时展示的外部地址 (留空则自动读取 Pulp CONTENT_ORIGIN)
+      WEBUI_PULP_PUBLIC_URL: "http://172.29.154.57:8086"
+      WEBUI_PULP_USERNAME: "admin"
+      WEBUI_PULP_PASSWORD: "YourStrongPassword"
+      # WebUI 单管理员登录密码 (留空则默认复用 WEBUI_PULP_PASSWORD)
+      WEBUI_ADMIN_PASSWORD: ""
+      WEBUI_IMPORT_DIR: "/import"
+      WEBUI_DATA_DIR: "/data"
+    volumes:
+      # 宿主机内网中转目录，可将数 GB 的 docker save .tar 或整包目录拷入后网页端直接扫描导入
+      - ./import:/import
+      # 持久化 SQLite 任务/审计库、Conda 频道工作区缓存、uv 元数据清单
+      - ./webui-data:/data

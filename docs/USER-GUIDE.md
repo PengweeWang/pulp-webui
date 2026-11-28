@@ -1,0 +1,373 @@
+# Pulp Offline WebUI 使用指南
+
+本文档面向内网/离线环境下的运维与开发人员，完整说明 **Pulp Offline WebUI** 的部署接入、五类离线软件源（Ubuntu APT、PyPI、uv Python、Conda 频道、Docker 镜像）的导入维护流程，以及内网客户端的对应配置与故障排查方法。
+
+---
+
+## 目录
+
+1. [系统定位与核心特性](#一-系统定位与核心特性)
+2. [环境部署与离线交付](#二-环境部署与离线交付)
+3. [控制台基础操作](#三-控制台基础操作)
+4. [Ubuntu APT 仓库管理 (pulp_deb)](#四-ubuntu-apt-仓库管理-pulp_deb)
+5. [PyPI 源管理 (pulp_python)](#五-pypi-源管理-pulp_python)
+6. [uv Python 解释器镜像 (pulp_file)](#六-uv-python-解释器镜像-pulp_file)
+7. [Conda 离线频道管理 (pulp_file)](#七-conda-离线频道管理-pulp_file)
+8. [Docker 镜像仓库管理 (pulp_container)](#八-docker-镜像仓库管理-pulp_container)
+9. [维护、磁盘回收与常见问题排查](#九-维护磁盘回收与常见问题排查)
+
+---
+
+## 一、 系统定位与核心特性
+
+`pulp-webui` 是一个**独立的旁挂（sidecar）管理容器**，内部不包含 Pulp 本体，而是通过 REST API 与 Registry V2 协议连接内网现有的 Pulp 服务，提供如下能力：
+
+- **五大源统一管理**：覆盖 Ubuntu `.deb`（`pulp_deb`）、Python Wheel/Sdist（`pulp_python`）、uv Python 独立解释器（`pulp_file`）、Conda 离线频道（`pulp_file`）及 Docker 容器镜像（`pulp_container`）。
+- **双通道大文件导入**：支持浏览器拖拽/文件夹上传（单文件超过 32 MiB 自动分片续传），也支持将数 GB 归档文件或整目录直接拷贝到宿主机中转目录（`/import`）后在网页端零拷贝扫描导入。
+- **内网运维痛点自动化**：
+  - **APT**：批量上传 `.deb` 后自动在结尾执行单次 `Publication` 发布，支持包名/架构分页检索与仓库历史版本一键回滚。
+  - **PyPI**：默认支持 **Twine Legacy (`/legacy/`)** 兼容通道，即使经过网闸改名或文件名不规范的包也能直接上传；同时提供「自动还原 PEP 标准文件名」选项（从包内 `METADATA` / `WHEEL` / `PKG-INFO` 读取真实名称与版本），确保内网 `pip` / `uv` 正常解析安装，并支持 `.zip` 离线合集解压与 SHA256 去重。
+  - **uv Python**：自动解析文件名中的构建 `<tag>` 并归位到 `<tag>/<filename>`（保留字面 `+` 号），支持导入 `uv` 清单展示「版本 × 架构」覆盖矩阵。
+  - **Conda**：自动解析包内 `info/index.json` 的 `subdir` 分拣目录，服务端内置 `py-rattler` 在增删包或清空频道时自动重建 `repodata.json` 与 `channeldata.json`，并原子同步至 Pulp。
+  - **Docker**：容器内置 `skopeo`，无需宿主机 Docker Daemon 即可解析 `docker save` 归档（支持单包多镜像）流式推送至 Pulp Registry V2，并支持 Tag / Untagged Manifest 治理与匿名/私有拉取权限切换。
+
+---
+
+## 二、 环境部署与离线交付
+
+### 2.1 Pulp 服务端前置要求
+
+`pulp-webui` 需要连接一个已就绪的 Pulp 3 服务，请确认 Pulp 满足以下条件：
+
+1. 已启用核心插件：`deb`、`python`、`container`、`file`（登录 WebUI 后可在「概览与清理」页直观核对版本号）。
+2. 在内网 HTTP 直连模式下，Pulp 的 `settings.py` 建议配置：
+   ```python
+   CONTENT_ORIGIN = "http://<Pulp宿主机IP>:8086"
+   TOKEN_AUTH_DISABLED = True
+   SECRET_KEY = "<随机强密钥>"
+   ```
+3. 已初始化 Pulp `admin` 账户密码（若尚未设置，可在 Pulp 容器内执行 `pulpcore-manager reset-admin-password --password <强密码>`）。
+
+### 2.2 联网机构建并导出离线镜像
+
+在联网构建机仓库根目录执行打包脚本，可生成供内网导入的容器镜像归档：
+
+```sh
+# 1. 按当前主机架构构建并导出 pulp-webui-offline.tar
+bash scripts/export-offline-image.sh
+
+# 如内网目标机器为 ARM64 服务器，可指定平台交叉构建（需本机开启 buildx/qemu）：
+# bash scripts/export-offline-image.sh linux/arm64
+```
+
+脚本会在当前目录生成 `pulp-webui-offline.tar`。将该 `.tar` 文件与 `docker-compose.webui.yml` 一起传入内网机器。
+
+### 2.3 内网机器导入并启动
+
+1. 加载离线镜像并准备持久化目录：
+
+```sh
+docker load -i pulp-webui-offline.tar
+mkdir -p import webui-data
+```
+
+2. 修改 `docker-compose.webui.yml` 中的环境变量：
+
+| 变量名 | 说明 | 示例值 |
+|---|---|---|
+| `WEBUI_PULP_URL` | WebUI 后端连接 Pulp 的内部地址（同 Compose 网络可直接写服务名） | `http://172.29.154.57:8086` 或 `http://pulp:80` |
+| `WEBUI_PULP_PUBLIC_URL` | 页面展示及「客户端配置」生成器使用的外部访问地址（留空则自动读取 Pulp `CONTENT_ORIGIN`） | `http://172.29.154.57:8086` |
+| `WEBUI_PULP_USERNAME` | Pulp 管理员用户名 | `admin` |
+| `WEBUI_PULP_PASSWORD` | Pulp 管理员密码 | `YourStrongPassword` |
+| `WEBUI_ADMIN_PASSWORD` | WebUI 网页登录密码（留空则默认复用 `WEBUI_PULP_PASSWORD`） | `WebUIAdminPass` |
+| `WEBUI_SESSION_SECRET` | 会话签名密钥（可选，留空首次启动自动生成并持久化到 `/data/.session_secret`） | 随机字符串 |
+| `WEBUI_IMPORT_DIR` | 容器内中转导入目录路径 | `/import` |
+| `WEBUI_DATA_DIR` | 容器内数据目录（存放 SQLite 任务审计库、Conda 频道缓存、uv 清单） | `/data` |
+
+3. 启动容器：
+
+```sh
+docker compose -f docker-compose.webui.yml up -d
+```
+
+> 若希望与现有 Pulp 放在同一个 `docker-compose.yml` 中统一启停，只需将 `docker-compose.webui.yml` 的 `pulp-webui` 服务块合并到原有 Compose 文件的 `services:` 下即可。
+
+---
+
+## 三、 控制台基础操作
+
+### 3.1 登录与工作台概览
+
+1. 浏览器访问 `http://<WebUI宿主机IP>:8088`，输入管理员密码登录。
+2. 登录后默认进入 **「工作台概览」** 页面，可以查看：
+   - **核心指标卡与插件版本表**：Pulp 节点健康度、数据库与在线 Worker 状态、已启用插件版本号（`core`、`deb`、`python`、`container`、`file`）以及五类软件源仓库数。
+   - **Pulp 存储卷容量**：当前已用空间、总容量与剩余空间进度条，以及右上角 **「清理孤儿数据释放磁盘」** 操作按钮。
+   - **最近后台任务**：点击任意任务或页面右上角 **「实时任务抽屉」** 可侧滑查看分步进度与日志。
+
+### 3.2 导入向导与双通道离线传输
+
+在各软件源仓库页面右上角点击 **「导入…」** 按钮，会弹出专门的 **导入向导弹窗**：
+
+1. **浏览器上传**：
+   - 支持直接拖拽文件、点击「选择文件 (可多选)」或「选择整个文件夹」。
+   - PyPI 页面额外支持勾选「自动解压上传的 .zip 离线包合集」。
+   - 单个文件大于 32 MiB 时，页面自动切换为分片上传并显示实时进度条。
+2. **服务端中转目录 (`/import`)**：
+   - 当离线包体积很大（例如数 GB 的 Docker `.tar` 镜像）或已通过网闸/U盘/`scp` 将整套目录放入宿主机 `./import` 目录时，无需再通过浏览器传输。
+   - 切换到「服务端中转目录 (`/import`)」标签页，点击目录名称可逐层进入子目录，勾选单个文件或整个目录后点击解析按钮即可直接在服务端读取并入库。
+
+### 3.3 全局任务抽屉、实时通知与客户端接入
+
+- **实时任务抽屉与 Toast 提示**：提交导入、索引重建、Twine 推送或镜像传输任务后，页面右上角自动滑出「实时任务监控」抽屉（SSE 实时流），任务完成或失败时会弹出底部通知卡片；也可在左侧 **「任务与审计」** 页面按状态/生态筛选历史任务与审计记录。
+- **客户端接入子标签页**：每个仓库工作区均内置 **「客户端接入」** 标签页（紧邻包清单标签），内置内网机器所需的配置文件或命令片段，支持一键复制与 **「连通性验证」**（由后端实时探测 Pulp 对应索引路径是否返回 `200 OK`）。
+
+---
+
+## 四、 Ubuntu APT 仓库管理 (pulp_deb)
+
+### 4.1 离线包收集参考（联网机）
+
+Pulp 会自动识别 `.deb` 包的架构（`amd64` / `arm64`），因此同一 Ubuntu 发行版下的双架构包可以混传至同一个仓库；**但 Pulp 无法自动识别 Ubuntu 系统版本代号**，建议按系统版本分库（如 `ubuntu-2404` 对应 `noble`，`ubuntu-2204` 对应 `jammy`）。
+
+在联网机上可通过如下方式收集离线 `.deb`：
+
+```sh
+mkdir -p ~/debs-2404 && cd ~/debs-2404
+apt-get download nginx curl jq
+# 如需连同依赖一起下载，可结合 apt-cache depends 或容器内 apt download 收集
+```
+
+### 4.2 WebUI 操作步骤
+
+1. **新建 APT 仓库**：
+   - 在左侧导航进入 **「Ubuntu APT」**，点击工作区顶部 **「新建仓库」**。
+   - 输入仓库名称（例如 `ubuntu-2404`）与访问路径 `base_path`（默认与仓库名一致），点击创建，后台将一次性创建好 Repository 与 Distribution。
+2. **上传并入库 `.deb`**：
+   - 在顶部仓库下拉框选中目标仓库，点击右上角 **「导入 .deb 离线包」** 打开向导弹窗。
+   - 填写 **Ubuntu 系统代号 (`distribution`)**（如 `noble`、`jammy`、`focal`）与 **组件 (`component`)**（默认为 `main`）。
+   - 通过「浏览器上传」或「服务端中转目录 (`/import`)」选中 `.deb` 文件或整个目录。
+   - 点击解析后，页面会展示解析出的 **包名、版本、架构、大小** 预览表，确认无误后点击 **「确认入库并刷新索引」**。
+   - 后台任务完成所有 `.deb` 入库后，**会自动触发一次 `Publication` 索引生成**，无需手动二次发布。
+3. **日常检索、下架与回滚**：
+   - **「软件包清单」标签页**：支持按包名关键字与架构（`amd64`/`arm64`/`all`）检索及分页浏览（每页 50 条），勾选不需要的包点击 **「移除选中」**（移除后自动重新发布索引）。
+   - **「版本历史与回滚」标签页**：若某次误传了错误的包，找到出错的递增版本号点击 **「删除此版本并回滚索引」** 即可回退（版本 `0` 为初始空版本不可删除）。
+
+### 4.3 内网 Ubuntu 客户端配置
+
+切换到 **「客户端接入指南」** 标签页，复制生成的内容写入内网机器 `/etc/apt/sources.list.d/pulp.list`（也可点击「连通性验证」确认 `Release` 文件返回 HTTP 200）：
+
+```text
+deb [trusted=yes] http://<Pulp地址>:8086/pulp/content/ubuntu-2404 noble main
+```
+
+之后在内网机器执行 `sudo apt update` 即可安装。
+
+---
+
+## 五、 PyPI 源管理 (pulp_python)
+
+### 5.1 离线包收集参考（联网机）
+
+在联网机上使用 `pip download` 下载目标平台与 Python 版本所需的 wheel 或源码包：
+
+```sh
+mkdir -p ~/offline_packages
+pip download -d ~/offline_packages \
+  --python-version 3.12 \
+  --platform manylinux2014_aarch64 \
+  --only-binary=:all: \
+  requests fastapi uvicorn
+```
+
+### 5.2 WebUI 操作步骤（Twine Legacy 兼容上传与网闸改名修复）
+
+1. **新建 PyPI 仓库**：
+   - 进入 **「PyPI 源」** 页面，点击工作区顶部 **「新建仓库」**，填写仓库名（如 `local`）与 `base_path` 后创建（后台自动开启 `allow_uploads`，原生启用 `/legacy/` 推送端点）。
+2. **选择上传通道并导入离线包**：
+   - 点击右上角 **「导入 Python 包」** 打开向导弹窗，在顶部面板配置策略：
+     - **上传协议通道（默认推荐 `Twine Legacy 接口 (/legacy/)`）**：直接走 Pulp 的 Twine `/legacy/` 协议上传，**兼容非规范文件名的 `.whl` / `.tar.gz`**；也可按需切换为「Pulp Content API」（适合标准包大批量去重导入）。
+     - **自动还原 PEP 标准文件名（默认开启，强烈推荐）**：后端会从包内 `METADATA` / `WHEEL` / `PKG-INFO` 自动计算标准的五段式 `.whl` 或 `.tar.gz` 文件名（例如修复经网闸附加前缀或改名的文件）。注意：虽然 `Twine Legacy` 允许直接上传非标准文件名并成功收录到 Pulp 仓库，但客户端执行 `pip install` / `uv pip install` 时通常要求 wheel 具备规范文件名才能解析依赖，因此如无特殊需求建议保持开启此选项（如需按原非标准名保留，取消勾选或直接在预览表的「入库文件名」列手动修改即可）。
+     - **跳过仓库内已存在包（默认开启）**：提交给后端前先按 SHA256 与目标文件名去重。
+   - 通过「浏览器上传」（传入 `.zip` 离线包合集时可勾选「自动解压上传的 .zip 离线包合集」）或 `/import` 选择包文件，点击 **「解析包元数据与文件名」**。
+   - 核对预览表中每条记录的状态（`规范` / `已还原` / `Twine 直传` / `已存在`）后点击 **「确认入库」**，入库后即刻在 `/simple/` 索引生效，无需手动发布。
+3. **检索与下架**：在 **「包索引列表」** 标签页中支持按包名关键字搜索和分页浏览（每页 50 条），勾选后点击 **「下架选中」** 即可从当前仓库版本解绑。
+
+### 5.3 内网客户端配置
+
+切换到 **「客户端与 Twine 接入」** 标签页获取完整片段：
+
+- **pip**（写入 `~/.config/pip/pip.conf` 或 `/etc/pip.conf`）：
+  ```ini
+  [global]
+  index-url = http://<Pulp地址>:8086/pypi/local/simple/
+  trusted-host = <Pulp主机IP>
+  timeout = 60
+  ```
+- **uv 装包**（写入 `~/.bashrc`）：
+  ```sh
+  export UV_DEFAULT_INDEX="http://<Pulp地址>:8086/pypi/local/simple/"
+  export UV_INSECURE_HOST="<Pulp主机IP>"
+  ```
+- **twine 命令行直接推送**（如需从内网机器 CLI 直接推送至 Pulp）：
+  ```sh
+  twine upload \
+    --repository-url http://<Pulp地址>:8086/pypi/local/legacy/ \
+    -u admin -p <Pulp密码> ./offline_packages/*
+  ```
+  > 注：新版 `twine` 客户端（6.x）对非官方 PyPI URL 传 `--skip-existing` 会报 `UnsupportedConfiguration` 错误，因此 CLI 命令无需加该参数；如需自动跳过已存在包，请直接通过 WebUI 导入。
+
+---
+
+## 六、 uv Python 解释器镜像 (pulp_file)
+
+### 6.1 采集原理与准备工作
+
+`uv` 工具将「Python 版本 → 构建 tag → 压缩包文件名」的映射固化在自身二进制内部。`UV_PYTHON_INSTALL_MIRROR` 只替换下载基地址，具体请求哪个 `<tag>` 目录与文件名由内网机器上的 `uv` 版本决定：
+
+1. 在联网机上按内网目标机相同的 `uv` 版本探测下载链接与路径（假设内网使用 `uv 0.13.9`）：
+   ```sh
+   uvx uv@0.13.9 python install 3.12 -v 2>&1 | grep -oE "https://\S+" | head -1
+   # 示例输出路径规律:
+   # .../20261003/cpython-3.12.15%2B20261003-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz
+   ```
+2. 按需下载各个 Python 版本与架构（如 `aarch64-unknown-linux-gnu`、`x86_64-unknown-linux-gnu`）的 `.tar.gz` 文件到联网机（若 URL 含 `%2B`，保存时本地文件名保留字面 `+` 号，如 `cpython-3.12.15+20261003-...tar.gz`）。
+3. （可选）如果手头有对应版本的 `uv-*-download-metadata.json` 或 `manifest.txt`（每行 `<sha256> <tag>/<filename>`），可一并带入内网，用于网页端核对版本覆盖矩阵。
+
+### 6.2 WebUI 操作步骤
+
+1. **新建仓库**：进入 **「uv Python」** 页面，点击工作区顶部 **「新建仓库」**，默认推荐名称与 `base_path` 为 `uv-python`（仓库下拉框会优先置顶标记为 `[uv-python]` 的仓库）。
+2. **（可选）导入清单核对矩阵**：点击右上角 **「导入目标清单」**，上传 `download-metadata.json` 或 `manifest.txt`，**「版本覆盖矩阵」** 标签页会逐行标明每个 Python 版本 × 架构处于 **已就绪 / 缺失 / SHA256 不一致**，并支持按状态筛选缺失项。
+3. **增量上传解释器包**：
+   - 点击右上角 **「增量上传解释器」** 打开向导弹窗，将下载好的 `.tar.gz` / `.tar.zst` 文件（无需手工新建 `<tag>/` 文件夹，也可直接选整个目录）通过浏览器上传或 `/import` 导入。
+   - WebUI 会自动从文件名解析出 `<tag>`（并自动将 `%2B` 规范化为 `+`），在预览表中填入 `Pulp relative_path`（格式 `<tag>/<filename>`，允许手动修改）。
+   - 点击 **「增量入库并发布」**：后台按 SHA256 对已有文件做秒传去重，仅上传新增/变更文件并生成单次 Publication。
+4. **检索与移除文件**：切换到 **「托管文件树」** 标签页，可按路径过滤或勾选对应条目点击 **「移除选中」**，自动重新发布索引。
+
+### 6.3 内网客户端配置
+
+切换到 **「客户端接入」** 标签页，在内网机器设置环境变量（**注意末尾的 `/` 不可省略**）：
+
+```sh
+export UV_PYTHON_INSTALL_MIRROR="http://<Pulp地址>:8086/pulp/content/uv-python/"
+uv python install 3.12
+```
+
+> 提示：若内网机器 `uv python install` 报 404，请对照报错信息中的 URL 路径，检查内网 `uv` 版本是否与采集时一致，并在 WebUI 补传对应 `<tag>/<filename>` 文件即可。
+
+---
+
+## 七、 Conda 离线频道管理 (pulp_file)
+
+### 7.1 离线包收集参考（联网机）
+
+Conda 频道由 `<subdir>/`（如 `linux-aarch64/`、`linux-64/`、`noarch/`）及对应的 `repodata.json` 构成。在联网机可通过 `CONDA_SUBDIR` 强制按目标架构解析并仅下载安装包：
+
+```sh
+CONDA_SUBDIR=linux-aarch64 conda create --download-only -n collect-312 python=3.12
+CONDA_SUBDIR=linux-aarch64 conda create --download-only -n collect-310 python=3.10
+# 离线包将落在 conda 的 pkgs 缓存目录中（如 ~/miniconda3/pkgs/*.conda 或 *.tar.bz2）
+```
+
+> 使用 WebUI 后，**无需**在联网机手工编写分拣脚本或预先生成 `repodata.json`，直接把下载下来的 `.conda` / `.tar.bz2` 文件（或整个 `pkgs` 目录）传入内网即可。
+
+### 7.2 WebUI 操作步骤
+
+1. **新建频道**：进入 **「Conda 频道」** 页面，点击工作区顶部 **「新建仓库」**，默认推荐名称与 `base_path` 为 `conda`。
+2. **上传/导入并自动分拣建索引**：
+   - 点击右上角 **「导入 Conda 包」** 打开向导弹窗，通过浏览器上传 `.conda` / `.tar.bz2` 文件，或将整个 `pkgs` 目录拷贝至宿主机 `./import` 后在「服务端中转目录」选中该目录。
+   - 后端解析每个包内的 `info/index.json` 读取 `subdir`（如 `linux-aarch64`、`noarch`），在预览表中展示 **包名、版本、Build、目标 subdir、目标路径**。
+   - 点击 **「自动分拣并重建索引发布」**。
+   - 后台自动执行完整流水线：同步现有频道文件到本地工作缓存 (`/data/conda-cache`) → 按 `subdir` 归类新包 → 使用内置 `py-rattler` 重算各 `subdir` 的 `repodata.json`、`repodata.json.zst` 与根目录 `channeldata.json` → 与 Pulp 比对差异后提交**单次**仓库版本变更并发布 Publication。
+3. **浏览、删包与频道维护**：
+   - 在 **「频道包管理」** 标签页可通过顶部 `subdir` 筛选胶囊快速切换架构目录（如 `linux-aarch64` / `noarch`），支持按包名/文件名检索及分页浏览（每页 50 条）。
+   - 勾选不需要的包点击 **「移除并重算索引」**，后台会自动从频道移除文件、重算索引并发布新版本。
+   - 点击工作区顶部 **「重建索引」** 可强制全量重算 `repodata.json` 并与 Pulp 同步；如需彻底重置某个测试频道内所有软件包，可点击 **「清空频道」**（会清空缓存并发布空仓库版本，保留频道本身与 `.condarc` 地址）。
+
+### 7.3 内网 Conda 客户端配置
+
+切换到 **「客户端接入 (.condarc)」** 标签页，在内网机器写入 `~/.condarc`：
+
+```yaml
+channels:
+  - http://<Pulp地址>:8086/pulp/content/conda
+```
+
+验证可用性：
+
+```sh
+conda search --override-channels -c http://<Pulp地址>:8086/pulp/content/conda python
+conda create -n py312 --override-channels -c http://<Pulp地址>:8086/pulp/content/conda python=3.12
+```
+
+---
+
+## 八、 Docker 镜像仓库管理 (pulp_container)
+
+### 8.1 离线镜像导出（联网机）
+
+`pulp_container` 提供标准 Docker Registry V2 接口。在联网机导出所需镜像归档（支持单包包含多个镜像）：
+
+```sh
+docker save -o nginx-1.27.tar nginx:1.27
+# 或同时导出多个镜像，也可 gzip 压缩为 .tar.gz：
+# docker save app1:v1 app2:v2 | gzip > bundle.tar.gz
+```
+
+### 8.2 WebUI 导入与推送步骤
+
+1. 进入左侧 **「Docker 镜像」** 页面，点击右上角 **「导入镜像归档 (.tar)」** 打开向导弹窗。
+2. 选中 `.tar` 或 `.tar.gz` 归档（体积较大时强烈建议先拷贝至宿主机 `./import`，再从「服务端中转目录 (`/import`)」选择）。
+3. 点击解析后，后端会读取归档内的 `manifest.json`（或 OCI `index.json`），列出包含的全部源镜像 Tag，并自动生成默认目标路径（例如 `nginx:1.27` 默认映射为 `library/nginx:1.27`）。
+4. 按需修改 **推送目标路径**（格式 `<namespace>/<repo>:<tag>`），点击 **「确认通过 skopeo 推送入库」**。
+5. 容器内置的 `skopeo` 会直接将镜像流式推送至 Pulp Registry V2（无需宿主机安装 Docker Daemon，也无需手动建库），推送完成后自动在左侧「镜像仓库列表」生效。
+
+### 8.3 仓库权限、Tag 与 Manifest 管理
+
+- **公开 / 私有切换**：在左侧仓库列表或右侧仓库标题栏点击 **「公开」/「私有」** 标签，可实时切换匿名拉取权限（设为「私有」后，客户端需先 `docker login` 才可 `docker pull`）。
+- **Tag 列表与一键复制 Pull**：在右侧 **「Tag 列表」** 标签页查看架构/多架构索引类型、Manifest Digest 与推送时间，支持一键复制 `docker pull` 命令与 Digest，或点击 **「移除 Tag」** 解绑标签。
+- **Manifest 清单与 Untagged 治理**：切换到右侧 **「Manifest 清单」** 标签页，可直观查看每个 Manifest 是否有关联 Tag（无 Tag 会标记为 `Untagged`）；对 `push` 类型仓库支持点击 **「移除 Manifest」** 清理悬空旧清单，随后可在「工作台概览」执行孤儿清理回收底层 Blob。
+- **销毁仓库**：点击左侧仓库列表右侧删除图标，确认后将销毁关联的 ContainerDistribution（并清理对应仓库）。
+
+### 8.4 内网 Docker 客户端配置
+
+因为内网 Pulp 通常以 HTTP 协议提供服务，**所有需要拉取或推送镜像的内网节点**都需先配置 Docker 白名单：
+
+1. 切换到具体仓库右侧 **「客户端接入」** 标签页，复制配置写入 `/etc/docker/daemon.json`（并可点击「连通性验证」探测 `/v2/` 接口；若仓库为「私有」，该页会自动附带 `docker login` 命令）：
+   ```json
+   {
+     "insecure-registries": ["<Pulp地址>:8086"]
+   }
+   ```
+2. 重载 Docker 并验证：
+   ```sh
+   sudo systemctl reload docker
+   docker info | grep -A 3 "Insecure Registries"
+   ```
+3. 拉取镜像（如需兼容已有 `docker-compose.yml` 中的短镜像名，可补一条 `docker tag`）：
+   ```sh
+   docker pull <Pulp地址>:8086/library/nginx:1.27
+   docker tag <Pulp地址>:8086/library/nginx:1.27 nginx:1.27
+   ```
+
+---
+
+## 九、 维护、磁盘回收与常见问题排查
+
+### 9.1 释放已删除包占用的磁盘空间
+
+在 Pulp 中删除包、移除 Docker Tag 或回滚 APT 仓库版本时，仅是解除与最新仓库版本的绑定关系，底层 Blob/Artifact 文件不会立即从磁盘删除。
+
+请定期进入 **「工作台概览」** 页面，点击存储容量卡片旁的 **「清理孤儿数据释放磁盘」**，确认执行 `orphan cleanup (protection_time=0)` 即可物理回收所有无引用的文件空间。
+
+### 9.2 常见故障排查
+
+| 现象 | 常见原因与解决办法 |
+|---|---|
+| 点击客户端接入片段「复制」提示失败 | 部分浏览器在非 HTTPS 的内网 IP 地址下会禁用 `navigator.clipboard`。WebUI 已内置降级复制方案，如仍被浏览器策略拦截，可直接在黑色代码块内选中文本按 `Ctrl+C` 复制。 |
+| `.deb` 上传成功，但客户端 `apt update` 找不到新包 | 确认上传时填写的 `distribution`（如 `noble`）与客户端 `sources.list` 一致；若中间出现过失败任务，点击页面右上角 **「刷新索引」** 重新生成 APT `Publication` 并用「客户端接入指南 → 连通性验证」确认 `Release` 返回 200。 |
+| 非规范命名的 PyPI `.whl` 上传后如何被 `pip` / `uv` 识别 | 导入 PyPI 包时默认已开启 `Twine Legacy` 通道与「自动还原 PEP 标准文件名」；如之前取消勾选并按原始非规范文件名入库，虽然 Pulp 可收容该文件，但 `pip` / `uv` 解析时会忽略不符合 PEP 427/625 命名规范的文件。下架该包并开启「自动还原 PEP 标准文件名」重新入库即可。 |
+| 命令行执行 `twine upload --skip-existing` 报错 `UnsupportedConfiguration` | 新版 `twine` 不支持对非官方 PyPI URL 使用 `--skip-existing`。请改用不带该参数的 `twine upload` 命令，或直接在 WebUI 勾选「跳过仓库内已存在包」后批量入库。 |
+| `pip install` 报错提示 untrusted / HTTPS 错误 | 在 `pip.conf` 中补充 `trusted-host = <PulpIP>`；使用 `uv` 装包时需同时设置 `UV_INSECURE_HOST="<PulpIP>"`。 |
+| `uv python install` 报 404 | 检查内网机器的 `uv` 版本是否与下载离线包时一致；确认环境变量 `UV_PYTHON_INSTALL_MIRROR` 末尾包含 `/`；确认上传到 `uv-python` 的文件名中保留了字面 `+` 号而非 `%2B`。 |
+| `docker pull` 报 `server gave HTTP response to HTTPS client` | 客户端 `/etc/docker/daemon.json` 尚未添加 `"insecure-registries": ["<PulpIP>:8086"]` 或修改后未执行 `systemctl reload docker`。 |
+| 大体积 `.tar` 浏览器上传缓慢或超时 | 直接将文件拷贝到宿主机挂载的 `./import` 目录，在 WebUI 导入向导切换到「服务端中转目录 (`/import`)」直接选中导入，完全绕过浏览器传输。 |
