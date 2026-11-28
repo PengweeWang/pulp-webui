@@ -175,8 +175,8 @@ export function DockerPage({
       },
       {
         busyKey: 'push',
-        infoMsg: (job) => `已启动 skopeo 镜像推送任务 (${job.id})`,
-        errorPrefix: '启动镜像推送失败',
+        infoMsg: (job) => `已提交镜像导入任务 (${job.id})`,
+        errorPrefix: '启动镜像导入失败',
       }
     );
   }
@@ -398,28 +398,25 @@ export function DockerPage({
           );
         }
         if (isManifestSubImage(m)) {
-          return <Tag color="cyan">Index 子镜像</Tag>;
+          return <Tag color="cyan">多架构子层</Tag>;
         }
-        return <Tag color="warning">Untagged</Tag>;
+        return <Tag color="warning">未打标签</Tag>;
       },
     },
     {
-      title: '平台 / MediaType',
+      title: '平台 / 格式',
       key: 'platform',
       sorter: (a, b) => a.media_type.localeCompare(b.media_type),
       render: (_: unknown, m) => (
-        <div>
-          <div>
+        <Tooltip title={`MediaType: ${m.media_type}`}>
+          <span>
             {m.listed_manifests && m.listed_manifests.length > 0
               ? `multi-arch (${m.listed_manifests.length})`
               : m.os || m.architecture
                 ? `${m.os || '?'}/${m.architecture || '?'}`
                 : '-'}
-          </div>
-          <Typography.Text type="secondary" style={{ fontFamily: 'monospace', fontSize: 11 }}>
-            {m.media_type}
-          </Typography.Text>
-        </div>
+          </span>
+        </Tooltip>
       ),
     },
     {
@@ -446,21 +443,23 @@ export function DockerPage({
             </Button>
           </Popconfirm>
         ) : (
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            仅 Push 仓库支持
-          </Typography.Text>
+          <Tooltip title="仅本地推送的镜像仓库支持删除 Manifest">
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              暂不支持
+            </Typography.Text>
+          </Tooltip>
         ),
     },
   ];
 
   const mappingColumns: ColumnsType<MappingRow> = [
     {
-      title: '包内源镜像 Tag',
+      title: '源镜像名称',
       dataIndex: 'source_ref',
       render: (r: string) => <span style={{ fontFamily: 'monospace' }}>{r}</span>,
     },
     {
-      title: '推送目标路径 (namespace/repo:tag)',
+      title: '目标仓库与标签 (namespace/repo:tag)',
       dataIndex: 'target_ref',
       render: (val: string, record) => {
         const valid = TARGET_REF_RE.test(val.trim());
@@ -524,7 +523,7 @@ export function DockerPage({
       <Card size="small" styles={{ body: { padding: '14px 16px' } }}>
         <Flex justify="space-between" align="center" wrap="wrap" gap={12}>
           <Typography.Title level={5} style={{ margin: 0 }}>
-            Docker 镜像仓库管理 (pulp_container)
+            容器镜像
           </Typography.Title>
           <Space wrap>
             <Button
@@ -555,7 +554,7 @@ export function DockerPage({
           items={[
             {
               key: 'host',
-              label: 'Registry V2 地址',
+              label: '镜像仓库地址',
               children: (
                 <Flex justify="space-between" align="center" gap={8}>
                   <code>{registryHost}</code>
@@ -565,12 +564,12 @@ export function DockerPage({
             },
             {
               key: 'count',
-              label: '托管镜像仓库',
+              label: '镜像仓库数',
               children: <span className="tabular-nums">{allRepos.length} 个</span>,
             },
             {
               key: 'sel',
-              label: '当前选中 Tag / Manifest',
+              label: '当前仓库统计',
               children: selectedRepo ? (
                 <span className="tabular-nums">
                   {tags.length} Tag · {manifests.length} Manifest
@@ -581,7 +580,7 @@ export function DockerPage({
             },
             {
               key: 'policy',
-              label: 'Pull 访问策略',
+              label: '访问权限',
               children: currentRepo ? (
                 currentRepo.private ? (
                   <Tag icon={<LockOutlined />} color="warning" style={{ marginInlineEnd: 0 }}>
@@ -644,14 +643,11 @@ export function DockerPage({
                       <Space size={8} style={{ minWidth: 0, flex: 1 }}>
                         <ContainerOutlined style={{ color: token.colorPrimary }} />
                         <div style={{ minWidth: 0 }}>
-                          <Space size={6}>
-                            <Tooltip title={r.name}>
-                              <Typography.Text strong ellipsis style={{ maxWidth: 130 }}>
-                                {r.name}
-                              </Typography.Text>
-                            </Tooltip>
-                            <Tag style={{ fontSize: 10, marginInlineEnd: 0 }}>{r.repo_type}</Tag>
-                          </Space>
+                          <Tooltip title={r.name}>
+                            <Typography.Text strong ellipsis style={{ maxWidth: 165, display: 'block' }}>
+                              {r.name}
+                            </Typography.Text>
+                          </Tooltip>
                           <Typography.Text
                             type="secondary"
                             style={{ display: 'block', fontSize: 11, fontFamily: 'monospace' }}
@@ -674,7 +670,7 @@ export function DockerPage({
                         />
                         <Popconfirm
                           title={`确认删除镜像仓库 ${r.name}？`}
-                          description="将销毁关联的 Distribution，镜像 Blob 需后续清理孤儿释放。"
+                          description="将删除该镜像仓库及 Tag 引用，底层镜像层可通过概览页「存储垃圾清理」释放。"
                           okText="确认删除"
                           okButtonProps={{ danger: true, loading: isBusy(`delete:${r.name}`) }}
                           cancelText="取消"
@@ -705,7 +701,6 @@ export function DockerPage({
               currentRepo ? (
                 <Space wrap size={8}>
                   <span>{currentRepo.name}</span>
-                  <Tag>{currentRepo.repo_type}</Tag>
                   <Typography.Text
                     type="secondary"
                     style={{ fontFamily: 'monospace', fontSize: 12, fontWeight: 400 }}
@@ -787,7 +782,7 @@ export function DockerPage({
                             onChange={setManifestFilter}
                             options={[
                               { value: 'all', label: `全部 (${manifests.length})` },
-                              { value: 'untagged', label: `仅 Untagged (${untaggedManifests.length})` },
+                              { value: 'untagged', label: `未打标签 (${untaggedManifests.length})` },
                             ]}
                           />
                         </Flex>
@@ -825,7 +820,7 @@ export function DockerPage({
                             ? [
                                 {
                                   title: '私有仓库认证 (Private)',
-                                  description: '使用 Pulp 管理员账号登录后再执行 pull',
+                                  description: '使用管理员账号登录后再执行 pull',
                                   code: `docker login ${registryHost} -u admin`,
                                 },
                               ]
@@ -846,7 +841,7 @@ export function DockerPage({
       </Row>
 
       <Modal
-        title="导入离线 Docker 镜像归档 (.tar / .tar.gz)"
+        title="导入离线容器镜像归档 (.tar / .tar.gz)"
         open={importOpen}
         onCancel={closeImportModal}
         footer={null}
@@ -866,7 +861,7 @@ export function DockerPage({
           {inspectRes && (
             <Card
               size="small"
-              title={`归档: ${inspectRes.filename} (${formatBytes(inspectRes.size)}) · ${inspectRes.archive_format}`}
+              title={`归档: ${inspectRes.filename} (${formatBytes(inspectRes.size)})`}
               extra={
                 <Space>
                   <Button
@@ -886,7 +881,7 @@ export function DockerPage({
                     disabled={!inspectRes.valid || hasInvalidMappings}
                     onClick={() => void handlePushArchive()}
                   >
-                    确认通过 skopeo 推送入库
+                    确认导入镜像
                   </Button>
                 </Space>
               }

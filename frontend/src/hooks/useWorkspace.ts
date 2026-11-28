@@ -3,6 +3,19 @@ import { useQueryClient } from '@tanstack/react-query';
 import { App as AntdApp } from 'antd';
 import type { Job } from '../types/api';
 
+export const ECOSYSTEM_LABELS: Record<string, string> = {
+  deb: 'Ubuntu APT',
+  pypi: 'PyPI 仓库',
+  uv: 'uv Python 镜像',
+  conda: 'Conda 频道',
+  docker: '容器镜像',
+  system: '系统维护',
+};
+
+export function getEcosystemLabel(ecosystem: string): string {
+  return ECOSYSTEM_LABELS[ecosystem] || ecosystem;
+}
+
 /** Provide unified AntD error/success feedback and per-key busy tracking for async actions. */
 export function useActionFeedback() {
   const { message, modal } = AntdApp.useApp();

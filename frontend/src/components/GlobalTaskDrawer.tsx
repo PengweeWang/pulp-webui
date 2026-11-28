@@ -22,7 +22,7 @@ export function GlobalTaskDrawer({
     <Drawer
       title={
         <Space size={8}>
-          <span>实时任务监控</span>
+          <span>后台任务</span>
           <Tag
             color={
               streamStatus === 'open'
@@ -34,7 +34,7 @@ export function GlobalTaskDrawer({
             style={{ marginInlineEnd: 0, fontSize: 11 }}
           >
             {streamStatus === 'open'
-              ? 'SSE 在线'
+              ? '实时同步'
               : streamStatus === 'reconnecting'
                 ? '重连中'
                 : '连接中'}
@@ -53,7 +53,7 @@ export function GlobalTaskDrawer({
             onOpenFullTasks();
           }}
         >
-          完整记录
+          查看全部任务
         </Button>
       }
     >

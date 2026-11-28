@@ -61,7 +61,7 @@ export function ClientSetupPanel({ snippets }: { snippets: ConfigSnippet[] }) {
                       loading={ps?.loading}
                       onClick={() => void probe(s.probeUrl!)}
                     >
-                      连通性验证
+                      测试连接
                     </Button>
                   )}
                   <CopyButton text={s.code} label="复制" />
@@ -79,8 +79,8 @@ export function ClientSetupPanel({ snippets }: { snippets: ConfigSnippet[] }) {
                   type={ps.ok ? 'success' : 'error'}
                   title={
                     ps.ok
-                      ? `端点可达 (HTTP ${ps.status_code})`
-                      : `不可达 (HTTP ${ps.status_code || 0}${ps.error ? `: ${ps.error}` : ''})`
+                      ? `连接正常 (HTTP ${ps.status_code})`
+                      : `连接失败 (HTTP ${ps.status_code || 0}${ps.error ? `: ${ps.error}` : ''})`
                   }
                 />
               )}

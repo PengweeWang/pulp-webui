@@ -295,7 +295,7 @@ export function DebPage({
       },
       {
         busyKey: 'publish',
-        infoMsg: (job) => `已触发 Publication 刷新 (${job.id})`,
+        infoMsg: (job) => `已提交索引刷新任务 (${job.id})`,
         errorPrefix: '触发发布失败',
       }
     );
@@ -345,7 +345,7 @@ export function DebPage({
     const target = selectedRepo;
     modal.confirm({
       title: `确认删除 APT 仓库 ${target}？`,
-      content: '将解绑 APT Distribution 并删除 Pulp 仓库元数据，底层未引用文件需后续在概览页孤儿清理释放。',
+      content: '将删除该 APT 仓库及其索引配置，底层残留文件可通过概览页「存储垃圾清理」释放。',
       okText: '确认删除',
       okButtonProps: { danger: true },
       cancelText: '取消',
@@ -521,7 +521,7 @@ export function DebPage({
       )}
 
       <RepoWorkspaceHeader
-        title="Ubuntu APT 仓库管理 (pulp_deb)"
+        title="Ubuntu APT"
         repos={repos.map((r) => ({
           value: r.name,
           label: r.name,
@@ -562,15 +562,15 @@ export function DebPage({
             copyText: `${repoContentUrl}/`,
           },
           {
-            label: 'Distribution Base Path',
-            value: <code>{basePath}</code>,
+            label: '访问路径',
+            value: <code>/{basePath}/</code>,
           },
           {
-            label: '收录软件包数',
+            label: '软件包数量',
             value: <span className="tabular-nums">{packagesQuery.data?.count ?? 0} 个</span>,
           },
           {
-            label: 'Publication 发布状态',
+            label: '索引状态',
             value: currentRepo?.latest_publication ? (
               <Tag color="success" style={{ marginInlineEnd: 0 }}>
                 已发布
@@ -670,17 +670,14 @@ export function DebPage({
                       expandable={{
                         expandedRowRender: (pkg) => (
                           <Descriptions size="small" column={{ xs: 1, sm: 2 }} bordered>
-                            <Descriptions.Item label="Maintainer">
+                            <Descriptions.Item label="维护者">
                               {pkg.maintainer || '-'}
                             </Descriptions.Item>
-                            <Descriptions.Item label="Section">
+                            <Descriptions.Item label="分类 (Section)">
                               {pkg.section || '-'}
                             </Descriptions.Item>
                             <Descriptions.Item label="SHA256" span={2}>
                               <code style={{ wordBreak: 'break-all' }}>{pkg.sha256 || '-'}</code>
-                            </Descriptions.Item>
-                            <Descriptions.Item label="Pulp Href" span={2}>
-                              <code style={{ wordBreak: 'break-all' }}>{pkg.pulp_href}</code>
                             </Descriptions.Item>
                           </Descriptions>
                         ),
@@ -747,7 +744,7 @@ export function DebPage({
                     <Row gutter={12}>
                       <Col xs={24} sm={12} md={8}>
                         <Typography.Text strong style={{ display: 'block', marginBottom: 4, fontSize: 12 }}>
-                          示例发行版代号 (distribution)
+                          发行版代号 (Codename)
                         </Typography.Text>
                         <Input
                           size="small"
@@ -758,7 +755,7 @@ export function DebPage({
                       </Col>
                       <Col xs={24} sm={12} md={8}>
                         <Typography.Text strong style={{ display: 'block', marginBottom: 4, fontSize: 12 }}>
-                          示例组件 (component)
+                          仓库组件 (Component)
                         </Typography.Text>
                         <Input
                           size="small"
@@ -771,12 +768,12 @@ export function DebPage({
                     <ClientSetupPanel
                       snippets={[
                         {
-                          title: '/etc/apt/sources.list.d/pulp.list',
+                          title: '/etc/apt/sources.list.d/offline-apt.list',
                           code: `deb [trusted=yes] ${repoContentUrl} ${setupCodename.trim() || 'noble'} ${setupComponent.trim() || 'main'}`,
                           probeUrl: `/pulp/content/${basePath}/dists/${setupCodename.trim() || 'noble'}/Release`,
                         },
                         {
-                          title: '内网客户端验证命令',
+                          title: '客户端更新与验证命令',
                           code: 'sudo apt update\napt-cache policy <包名>',
                         },
                       ]}
@@ -801,7 +798,7 @@ export function DebPage({
           <Row gutter={12}>
             <Col xs={24} sm={12}>
               <Typography.Text strong style={{ display: 'block', marginBottom: 6, fontSize: 12 }}>
-                Ubuntu 系统代号 (distribution)
+                发行版代号 (Codename)
               </Typography.Text>
               <Input
                 value={importCodename}
@@ -814,7 +811,7 @@ export function DebPage({
             </Col>
             <Col xs={24} sm={12}>
               <Typography.Text strong style={{ display: 'block', marginBottom: 6, fontSize: 12 }}>
-                组件 (component)
+                仓库组件 (Component)
               </Typography.Text>
               <Input
                 value={importComponent}
@@ -881,7 +878,7 @@ export function DebPage({
         onClose={() => setInitOpen(false)}
         title="新建 Ubuntu APT 仓库"
         defaultName="ubuntu-2404"
-        nameLabel="仓库名称 (如 ubuntu-2404)"
+        nameLabel="仓库名称"
         loading={isBusy('init-repo')}
         onSubmit={handleInitRepo}
       />

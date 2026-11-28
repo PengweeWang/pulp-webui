@@ -199,7 +199,7 @@ export function FileSourcePicker({
       }
 
       setPhase('inspecting');
-      setPhaseDetail(`正在校验与解析 ${uploadedRefs.length} 个软件包元数据...`);
+      setPhaseDetail(`正在校验并解析 ${uploadedRefs.length} 个软件包...`);
       await onSelectSources(uploadedRefs, {
         extractZip: effectiveExtract,
         zipStats: zstats,
@@ -226,7 +226,7 @@ export function FileSourcePicker({
     setUploadErr(null);
     setZipNotice(null);
     setPhase('inspecting');
-    setPhaseDetail('正在扫描中转目录并解析所选文件（含 .zip 自动临时解压）...');
+    setPhaseDetail('正在扫描并解析所选文件...');
     try {
       await onSelectSources(
         selectedImportPaths.map((p) => ({ source: 'import' as const, path: p })),
@@ -361,13 +361,13 @@ export function FileSourcePicker({
                     {singleFile
                       ? '拖拽或点击选择单个归档文件'
                       : allowZipExtract
-                        ? '拖拽或点击选择软件包 / .zip 压缩包（支持批量或直接拖入多包）'
+                        ? '拖拽或点击选择软件包或 .zip 压缩包'
                         : '拖拽或点击选择文件（支持批量）'}
                   </p>
                   <p className="ant-upload-hint">
                     {allowZipExtract
-                      ? `支持 ${accept || '目标格式'} · .zip 上传后自动解压（含 >32 MiB 分片压缩包与嵌套目录）`
-                      : `单文件超过 32 MiB 自动分片上传 · 支持 ${accept || '任意格式'}`}
+                      ? `支持 ${accept || '目标格式'} · .zip 压缩包上传后自动解压，大文件自动分片传输`
+                      : `支持 ${accept || '任意格式'} · 大文件自动分片传输`}
                   </p>
                 </Upload.Dragger>
 
@@ -411,7 +411,7 @@ export function FileSourcePicker({
                         disabled={disabled || busy}
                         onChange={(e) => onAutoImportChange(e.target.checked)}
                       >
-                        全部校验通过时自动立即入库
+                        校验通过后自动导入
                       </Checkbox>
                     )}
                   </Space>
@@ -460,7 +460,7 @@ export function FileSourcePicker({
             label: (
               <Space size={6}>
                 <FolderOpenOutlined />
-                <span>服务端中转目录 (/import)</span>
+                <span>服务器导入目录</span>
               </Space>
             ),
             children: (
@@ -515,7 +515,7 @@ export function FileSourcePicker({
                         disabled={disabled || busy}
                         onChange={(e) => setExtractZip(e.target.checked)}
                       >
-                        选中的目录/ZIP 自动临时解压提取软件包
+                        自动解压所选目录或 .zip 中的软件包
                       </Checkbox>
                       {onAutoImportChange && (
                         <Checkbox
@@ -523,7 +523,7 @@ export function FileSourcePicker({
                           disabled={disabled || busy}
                           onChange={(e) => onAutoImportChange(e.target.checked)}
                         >
-                          全部有效时自动入库
+                          校验通过后自动导入
                         </Checkbox>
                       )}
                     </Space>
@@ -534,7 +534,7 @@ export function FileSourcePicker({
                   <Alert
                     type="error"
                     showIcon
-                    title={`无法读取中转目录: ${(importQuery.error as Error).message}`}
+                    title={`无法读取服务器导入目录: ${(importQuery.error as Error).message}`}
                     action={
                       <Button size="small" onClick={() => void importQuery.refetch()}>
                         重试
@@ -558,7 +558,7 @@ export function FileSourcePicker({
                       }),
                       onChange: (keys) => setSelectedImportPaths(keys.map(String)),
                     }}
-                    locale={{ emptyText: '中转目录当前路径为空，请将离线包或 .zip 拷贝至宿主机挂载目录' }}
+                    locale={{ emptyText: '当前导入目录为空，请将离线包或 .zip 拷贝至服务器导入目录后刷新' }}
                   />
                 )}
               </Flex>

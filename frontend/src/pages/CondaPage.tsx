@@ -24,6 +24,7 @@ import {
   Table,
   Tabs,
   Tag,
+  Tooltip,
   Typography,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
@@ -337,12 +338,24 @@ export function CondaPage({
     );
   }
 
+  function confirmClearChannel() {
+    if (!selectedRepo) return;
+    modal.confirm({
+      title: `确认清空 Conda 频道 ${selectedRepo} 的所有包？`,
+      content: '将清空当前频道内所有软件包并重置索引（保留频道本身），操作不可撤销。',
+      okText: '确认清空',
+      okButtonProps: { danger: true },
+      cancelText: '取消',
+      onOk: () => handleClearChannel(),
+    });
+  }
+
   function confirmDeleteRepo() {
     if (!selectedRepo) return;
     const target = selectedRepo;
     modal.confirm({
       title: `确认删除 Conda 频道 ${target}？`,
-      content: '将解绑 File Distribution 并删除 Pulp 仓库。',
+      content: '将删除该 Conda 频道及其索引配置，底层残留文件可通过概览页「存储垃圾清理」释放。',
       okText: '确认删除',
       okButtonProps: { danger: true },
       cancelText: '取消',
@@ -455,7 +468,7 @@ export function CondaPage({
       ),
     },
     {
-      title: '目标 subdir',
+      title: '目标平台',
       dataIndex: 'subdir',
       width: 130,
       render: (s: string) => <Tag style={{ fontFamily: 'monospace' }}>{s || '-'}</Tag>,
@@ -489,12 +502,11 @@ export function CondaPage({
       )}
 
       <RepoWorkspaceHeader
-        title="Conda 离线频道管理 (pulp_file + py-rattler)"
+        title="Conda 频道"
         repos={repos.map((r) => ({
           value: r.name,
           label: r.name,
           description: `/pulp/content/${r.base_path || r.name}`,
-          badge: r.ecosystem || r.pulp_labels?.ecosystem || 'file',
         }))}
         selectedRepo={selectedRepo}
         onSelectRepo={(v) => {
@@ -503,59 +515,63 @@ export function CondaPage({
         }}
         onCreateRepo={() => setInitOpen(true)}
         onDeleteRepo={confirmDeleteRepo}
-        deleteLoading={isBusy('delete-repo')}
+        deleteLoading={isBusy('delete-repo') || isBusy('clear-channel')}
+        moreMenuItems={[
+          {
+            key: 'clear-channel',
+            danger: true,
+            icon: <ClearOutlined />,
+            label: '清空频道软件包',
+            onClick: confirmClearChannel,
+          },
+        ]}
         onRefresh={() => {
           void reposQuery.refetch();
           if (selectedRepo) void packagesQuery.refetch();
         }}
         refreshLoading={reposQuery.isFetching || packagesQuery.isFetching}
         extraActions={
-          <Space size="small">
-            <Button
-              icon={<ReloadOutlined />}
-              loading={isBusy('reindex')}
-              onClick={() => void handleReindex()}
-            >
-              重建索引
-            </Button>
-            <Popconfirm
-              title={`确认清空 Conda 频道 ${selectedRepo} 的所有包？`}
-              description="将清空本地频道缓存并向 Pulp 发布空仓库版本（保留频道本身），操作不可撤销。"
-              okText="确认清空"
-              okButtonProps={{ danger: true, loading: isBusy('clear-channel') }}
-              cancelText="取消"
-              onConfirm={() => void handleClearChannel()}
-            >
-              <Button danger icon={<ClearOutlined />} loading={isBusy('clear-channel')}>
-                清空频道
-              </Button>
-            </Popconfirm>
-          </Space>
+          <Button
+            icon={<ReloadOutlined />}
+            loading={isBusy('reindex')}
+            onClick={() => void handleReindex()}
+          >
+            重建索引
+          </Button>
         }
         onOpenImport={() => setImportOpen(true)}
         importLabel="导入 Conda 包"
         metrics={[
           {
-            label: '频道 URL (.condarc)',
+            label: '频道地址 (.condarc)',
             value: <code>{channelUrl}</code>,
             copyText: channelUrl,
           },
           {
-            label: '频道软件包数',
+            label: '软件包数量',
             value: <span className="tabular-nums">{totalIndexedCount} 个</span>,
           },
           {
-            label: '子目录架构 (Subdir)',
-            value: (
-              <span className="tabular-nums">
-                {subdirs.length > 0 ? `${subdirs.length} 个 (${subdirs.join(', ')})` : '0 个'}
-              </span>
-            ),
+            label: '支持平台',
+            value:
+              subdirs.length > 0 ? (
+                <Tooltip title={subdirs.join(', ')}>
+                  <span className="tabular-nums">{subdirs.length} 个平台</span>
+                </Tooltip>
+              ) : (
+                <span className="tabular-nums">0 个</span>
+              ),
           },
           {
-            label: '索引文件总数',
-            value: (
-              <span className="tabular-nums">{packagesQuery.data?.pulp_file_count ?? 0} 文件</span>
+            label: '索引状态',
+            value: needsHydration ? (
+              <Tag color="warning" style={{ marginInlineEnd: 0 }}>
+                待同步
+              </Tag>
+            ) : (
+              <Tag color="success" style={{ marginInlineEnd: 0 }}>
+                已同步
+              </Tag>
             ),
           },
         ]}
@@ -597,7 +613,7 @@ export function CondaPage({
                       <Alert
                         type="info"
                         showIcon
-                        title="当前频道尚未水合本地详情缓存，点击顶部「重建索引」可同步完整版本与大小信息"
+                        title="当前频道尚未同步包详情索引，点击「重建索引」可加载完整版本与大小信息"
                         action={
                           <Button
                             size="small"
@@ -615,7 +631,7 @@ export function CondaPage({
                     <Flex justify="space-between" align="center" wrap="wrap" gap={10}>
                       {subdirs.length === 0 ? (
                         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                          暂无 Subdir 目录
+                          暂无平台目录
                         </Typography.Text>
                       ) : (
                         <Segmented<string>
@@ -677,7 +693,7 @@ export function CondaPage({
                         showSizeChanger: true,
                         showTotal: (total, range) => `${range[0]}-${range[1]} / 共 ${total} 条`,
                       }}
-                      locale={{ emptyText: '当前 subdir 下暂无 Conda 包，请点击右上角「导入 Conda 包」' }}
+                      locale={{ emptyText: '当前平台下暂无 Conda 软件包，请点击右上角「导入 Conda 包」' }}
                     />
                   </Flex>
                 ),
@@ -687,7 +703,7 @@ export function CondaPage({
                 label: (
                   <Space size={6}>
                     <SettingOutlined />
-                    <span>客户端接入 (.condarc)</span>
+                    <span>客户端接入指南</span>
                   </Space>
                 ),
                 children: (
@@ -729,7 +745,7 @@ export function CondaPage({
             autoImport={autoImport}
             onAutoImportChange={setAutoImport}
             disabled={isBusy('inspect') || isBusy('import')}
-            actionLabel="解析 subdir 与包信息"
+            actionLabel="解析包信息"
             onSelectSources={handleInspectSources}
           />
 
@@ -752,7 +768,7 @@ export function CondaPage({
                     disabled={!inspected.some((i) => i.valid)}
                     onClick={() => void handleImport()}
                   >
-                    自动分拣并重建索引发布 ({inspected.filter((i) => i.valid).length})
+                    确认导入并更新索引 ({inspected.filter((i) => i.valid).length})
                   </Button>
                 </Space>
               }

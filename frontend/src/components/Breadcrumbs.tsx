@@ -6,7 +6,6 @@ import type { BreadcrumbProps } from 'antd';
 export interface BreadcrumbSibling {
   key: string;
   label: string;
-  plugin?: string;
   badge?: number;
 }
 
@@ -91,7 +90,7 @@ export function TopBreadcrumbs({
                 label: (
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                     <span>{s.label}</span>
-                    {typeof s.badge === 'number' && (
+                    {typeof s.badge === 'number' && s.badge > 0 && (
                       <Tag style={{ marginInlineEnd: 0, fontSize: 11 }}>{s.badge}</Tag>
                     )}
                   </span>
@@ -118,20 +117,13 @@ export function TopBreadcrumbs({
   if (!isDashboard && activeRepo && !compact) {
     items.push({
       title: (
-        <Tag
-          color="blue"
-          style={{
-            marginInlineEnd: 0,
-            fontFamily: 'monospace',
-            maxWidth: 160,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            verticalAlign: 'bottom',
-          }}
-          title={activeRepo}
+        <Typography.Text
+          strong
+          ellipsis={{ tooltip: activeRepo }}
+          style={{ maxWidth: 180, fontFamily: 'monospace' }}
         >
           {activeRepo}
-        </Tag>
+        </Typography.Text>
       ),
     });
   }

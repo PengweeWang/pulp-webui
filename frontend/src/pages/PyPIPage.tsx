@@ -15,6 +15,7 @@ import {
   Card,
   Checkbox,
   Col,
+  Collapse,
   Descriptions,
   Empty,
   Flex,
@@ -281,7 +282,7 @@ export function PyPIPage({
     const target = selectedRepo;
     modal.confirm({
       title: `确认删除 PyPI 仓库 ${target}？`,
-      content: '将解绑 PyPI Distribution 并删除该仓库。',
+      content: '将删除该 PyPI 仓库及其索引配置，底层残留文件可通过概览页「存储垃圾清理」释放。',
       okText: '确认删除',
       okButtonProps: { danger: true },
       cancelText: '取消',
@@ -334,7 +335,9 @@ export function PyPIPage({
       dataIndex: 'packagetype',
       width: 110,
       sorter: (a, b) => a.packagetype.localeCompare(b.packagetype),
-      render: (t: string) => <Tag style={{ fontFamily: 'monospace' }}>{t}</Tag>,
+      render: (t: string) => (
+        <Tag>{t === 'bdist_wheel' ? 'Wheel' : t === 'sdist' ? '源码包' : t}</Tag>
+      ),
     },
     {
       title: '文件名',
@@ -375,7 +378,7 @@ export function PyPIPage({
         if (legacyOnly) {
           return (
             <Tag icon={<WarningOutlined />} color="warning">
-              Twine 直传
+              兼容导入
             </Tag>
           );
         }
@@ -385,13 +388,13 @@ export function PyPIPage({
         if (target !== item.actual_filename) {
           return (
             <Tag icon={<WarningOutlined />} color="warning">
-              已还原
+              已规范化
             </Tag>
           );
         }
         return (
           <Tag icon={<CheckCircleOutlined />} color="success">
-            规范
+            有效
           </Tag>
         );
       },
@@ -406,7 +409,7 @@ export function PyPIPage({
       ),
     },
     {
-      title: '入库文件名 (可手动修改)',
+      title: '入库文件名',
       key: 'target_filename',
       width: 280,
       render: (_: unknown, item, idx) => {
@@ -460,12 +463,11 @@ export function PyPIPage({
       )}
 
       <RepoWorkspaceHeader
-        title="PyPI 源管理 (pulp_python)"
+        title="PyPI 仓库"
         repos={repos.map((r) => ({
           value: r.name,
           label: r.name,
           description: `/pypi/${r.base_path || r.name}/simple/`,
-          badge: r.allow_uploads ? 'Twine' : undefined,
         }))}
         selectedRepo={selectedRepo}
         onSelectRepo={(v) => {
@@ -485,28 +487,27 @@ export function PyPIPage({
         importLabel="导入 Python 包"
         metrics={[
           {
-            label: 'Simple 索引 (pip/uv)',
+            label: 'PyPI 索引地址 (pip / uv)',
             value: <code>{simpleUrl}</code>,
             copyText: simpleUrl,
           },
           {
-            label: 'Twine Legacy 推送地址',
-            value: <code>{legacyUrl}</code>,
-            copyText: legacyUrl,
+            label: '访问路径',
+            value: <code>/{basePath}/</code>,
           },
           {
-            label: '仓库收录包数',
+            label: '软件包数量',
             value: <span className="tabular-nums">{packagesQuery.data?.count ?? 0} 个</span>,
           },
           {
-            label: 'Twine Legacy 上传权限',
+            label: '推送权限',
             value: currentRepo?.allow_uploads ? (
               <Tag color="success" style={{ marginInlineEnd: 0 }}>
-                allow_uploads 开启
+                允许 CLI 推送
               </Tag>
             ) : (
-              <Tag color="warning" style={{ marginInlineEnd: 0 }}>
-                导入时自动开启
+              <Tag color="default" style={{ marginInlineEnd: 0 }}>
+                仅控制台导入
               </Tag>
             ),
           },
@@ -600,14 +601,11 @@ export function PyPIPage({
                       expandable={{
                         expandedRowRender: (pkg) => (
                           <Descriptions size="small" column={1} bordered>
-                            <Descriptions.Item label="简介 (Summary)">
+                            <Descriptions.Item label="包简介">
                               {pkg.summary || '-'}
                             </Descriptions.Item>
                             <Descriptions.Item label="SHA256">
                               <code style={{ wordBreak: 'break-all' }}>{pkg.sha256 || '-'}</code>
-                            </Descriptions.Item>
-                            <Descriptions.Item label="Pulp Href">
-                              <code style={{ wordBreak: 'break-all' }}>{pkg.pulp_href}</code>
                             </Descriptions.Item>
                           </Descriptions>
                         ),
@@ -637,7 +635,7 @@ export function PyPIPage({
                 label: (
                   <Space size={6}>
                     <SettingOutlined />
-                    <span>客户端与 Twine 接入</span>
+                    <span>客户端接入指南</span>
                   </Space>
                 ),
                 children: (
@@ -653,9 +651,9 @@ export function PyPIPage({
                         code: `export UV_DEFAULT_INDEX="${simpleUrl}"\nexport UV_INSECURE_HOST="${publicHost}"`,
                       },
                       {
-                        title: 'twine 命令行直接推送 (/legacy/ 接口)',
-                        description: '新版 twine 对非官方源不支持 --skip-existing；自动跳过重复包请在 WebUI 导入',
-                        code: `twine upload \\\n  --repository-url ${legacyUrl} \\\n  -u admin -p <Pulp密码> ./offline_packages/*`,
+                        title: '使用 Twine 命令行上传',
+                        description: '推送时请勿附加 --skip-existing 参数；如需自动去重，建议直接通过控制台导入',
+                        code: `twine upload \\\n  --repository-url ${legacyUrl} \\\n  -u admin -p <管理员密码> ./offline_packages/*`,
                       },
                     ]}
                   />
@@ -675,52 +673,6 @@ export function PyPIPage({
         destroyOnHidden
       >
         <Flex vertical gap={16} style={{ paddingTop: 8 }}>
-          <Card size="small" type="inner">
-            <Row gutter={[16, 12]} align="middle">
-              <Col xs={24} md={12}>
-                <Typography.Text strong style={{ display: 'block', marginBottom: 6, fontSize: 12 }}>
-                  上传协议通道
-                </Typography.Text>
-                <Select<'twine_legacy' | 'content_api'>
-                  style={{ width: '100%' }}
-                  value={uploadMode}
-                  onChange={setUploadMode}
-                  options={[
-                    {
-                      value: 'twine_legacy',
-                      label: 'Twine Legacy 接口 (/legacy/) — 兼容非规范文件名',
-                    },
-                    {
-                      value: 'content_api',
-                      label: 'Pulp Content API — 标准 Artifact 分片去重',
-                    },
-                  ]}
-                />
-              </Col>
-              <Col xs={24} md={12}>
-                <Flex vertical gap={6}>
-                  <Checkbox
-                    checked={autoNormalizeNames}
-                    onChange={(e) => {
-                      setAutoNormalizeNames(e.target.checked);
-                      setInspected((prev) =>
-                        prev.map((row) => ({ ...row, custom_filename: undefined }))
-                      );
-                    }}
-                  >
-                    自动还原 PEP 标准文件名（推荐：确保 pip / uv 可解析）
-                  </Checkbox>
-                  <Checkbox
-                    checked={skipExisting}
-                    onChange={(e) => setSkipExisting(e.target.checked)}
-                  >
-                    跳过仓库内已存在包（按 SHA256 / 文件名去重）
-                  </Checkbox>
-                </Flex>
-              </Col>
-            </Row>
-          </Card>
-
           <FileSourcePicker
             accept=".whl,.tar.gz,.tgz,.zip,.egg,.tar.bz2,.bin"
             ecosystem="pypi"
@@ -731,6 +683,66 @@ export function PyPIPage({
             disabled={isBusy('inspect') || isBusy('import')}
             actionLabel="解析包元数据与文件名"
             onSelectSources={handleInspectSources}
+          />
+
+          <Collapse
+            size="small"
+            ghost
+            items={[
+              {
+                key: 'advanced',
+                label: (
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    高级导入选项（默认：兼容非标准包名 · 自动规范化文件名 · 按 SHA256 去重）
+                  </Typography.Text>
+                ),
+                children: (
+                  <Row gutter={[16, 12]} align="middle">
+                    <Col xs={24} md={12}>
+                      <Typography.Text strong style={{ display: 'block', marginBottom: 6, fontSize: 12 }}>
+                        导入模式
+                      </Typography.Text>
+                      <Select<'twine_legacy' | 'content_api'>
+                        style={{ width: '100%' }}
+                        value={uploadMode}
+                        onChange={setUploadMode}
+                        options={[
+                          {
+                            value: 'twine_legacy',
+                            label: '兼容模式（兼容非标准命名包，推荐）',
+                          },
+                          {
+                            value: 'content_api',
+                            label: '严格模式（仅接收标准命名并按内容去重）',
+                          },
+                        ]}
+                      />
+                    </Col>
+                    <Col xs={24} md={12}>
+                      <Flex vertical gap={6}>
+                        <Checkbox
+                          checked={autoNormalizeNames}
+                          onChange={(e) => {
+                            setAutoNormalizeNames(e.target.checked);
+                            setInspected((prev) =>
+                              prev.map((row) => ({ ...row, custom_filename: undefined }))
+                            );
+                          }}
+                        >
+                          自动规范化文件名（推荐）
+                        </Checkbox>
+                        <Checkbox
+                          checked={skipExisting}
+                          onChange={(e) => setSkipExisting(e.target.checked)}
+                        >
+                          跳过仓库内已存在包（按 SHA256 去重）
+                        </Checkbox>
+                      </Flex>
+                    </Col>
+                  </Row>
+                ),
+              },
+            ]}
           />
 
           {inspectNotice && <Alert type="warning" showIcon title={inspectNotice} />}
@@ -786,8 +798,7 @@ export function PyPIPage({
         onClose={() => setInitOpen(false)}
         title="新建 PyPI 仓库"
         defaultName="local"
-        nameLabel="仓库名称 (如 local)"
-        basePathLabel="访问路径 (base_path，自动开启 allow_uploads)"
+        nameLabel="仓库名称"
         loading={isBusy('init-repo')}
         onSubmit={handleInitRepo}
       />

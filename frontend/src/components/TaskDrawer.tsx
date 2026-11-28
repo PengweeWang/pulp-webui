@@ -6,6 +6,7 @@ import {
 } from '@ant-design/icons';
 import { Alert, Card, Collapse, Flex, Progress, Space, Tag, Typography } from 'antd';
 import { formatDuration, formatTime } from '../api/client';
+import { getEcosystemLabel } from '../hooks/useWorkspace';
 import type { Job } from '../types/api';
 
 export function JobStatusBadge({ status }: { status: Job['status'] }) {
@@ -67,7 +68,7 @@ export function JobCard({ job }: { job: Job }) {
         <div style={{ minWidth: 0, width: '100%' }}>
           <Flex align="center" wrap="wrap" gap={6} style={{ marginBottom: 4 }}>
             <JobStatusBadge status={job.status} />
-            <Tag style={{ textTransform: 'uppercase', marginInlineEnd: 0 }}>{job.ecosystem}</Tag>
+            <Tag style={{ marginInlineEnd: 0 }}>{getEcosystemLabel(job.ecosystem)}</Tag>
             <Typography.Text
               strong
               ellipsis={{ tooltip: job.title }}

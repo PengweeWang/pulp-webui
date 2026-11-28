@@ -3,10 +3,12 @@ import {
   CloudUploadOutlined,
   DatabaseOutlined,
   DeleteOutlined,
+  MoreOutlined,
   PlusOutlined,
   ReloadOutlined,
 } from '@ant-design/icons';
-import { Button, Card, Descriptions, Flex, Select, Space, Tag, Typography } from 'antd';
+import { Button, Card, Descriptions, Dropdown, Flex, Select, Space, Tag, Typography } from 'antd';
+import type { MenuProps } from 'antd';
 import { CopyButton } from './CopyButton';
 
 export interface RepoOption {
@@ -30,6 +32,7 @@ interface RepoWorkspaceHeaderProps {
   onCreateRepo: () => void;
   onDeleteRepo?: () => void;
   deleteLoading?: boolean;
+  moreMenuItems?: MenuProps['items'];
   onOpenImport?: () => void;
   importLabel?: string;
   onRefresh?: () => void;
@@ -46,6 +49,7 @@ export function RepoWorkspaceHeader({
   onCreateRepo,
   onDeleteRepo,
   deleteLoading = false,
+  moreMenuItems = [],
   onOpenImport,
   importLabel = '导入离线包',
   onRefresh,
@@ -53,6 +57,22 @@ export function RepoWorkspaceHeader({
   extraActions,
   metrics = [],
 }: RepoWorkspaceHeaderProps) {
+  const combinedMoreItems: NonNullable<MenuProps['items']> = [
+    ...(moreMenuItems || []),
+    ...(onDeleteRepo
+      ? [
+          ...(moreMenuItems && moreMenuItems.length > 0 ? [{ type: 'divider' as const }] : []),
+          {
+            key: 'delete-repo',
+            danger: true,
+            icon: <DeleteOutlined />,
+            label: '删除当前仓库',
+            onClick: onDeleteRepo,
+          },
+        ]
+      : []),
+  ];
+
   return (
     <Card size="small" styles={{ body: { padding: '14px 16px' } }}>
       <Flex justify="space-between" align="center" wrap="wrap" gap={12}>
@@ -105,7 +125,7 @@ export function RepoWorkspaceHeader({
             <Button
               icon={<ReloadOutlined />}
               loading={refreshLoading}
-              title="刷新仓库列表与包清单"
+              title="刷新仓库列表与内容"
               onClick={onRefresh}
             >
               刷新
@@ -120,15 +140,15 @@ export function RepoWorkspaceHeader({
             </Button>
           )}
 
-          {selectedRepo && onDeleteRepo && (
-            <Button
-              danger
-              icon={<DeleteOutlined />}
-              loading={deleteLoading}
-              title="删除当前仓库"
-              aria-label={`删除仓库 ${selectedRepo}`}
-              onClick={onDeleteRepo}
-            />
+          {selectedRepo && combinedMoreItems.length > 0 && (
+            <Dropdown menu={{ items: combinedMoreItems }} trigger={['click']} placement="bottomRight">
+              <Button
+                icon={<MoreOutlined />}
+                loading={deleteLoading}
+                aria-label="更多仓库操作"
+                title="更多操作"
+              />
+            </Dropdown>
           )}
         </Space>
       </Flex>

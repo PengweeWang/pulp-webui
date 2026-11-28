@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { AppstoreOutlined, LockOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Flex, Form, Input, Space, Tag, theme, Typography } from 'antd';
+import { Alert, Button, Card, Flex, Form, Input, theme, Typography } from 'antd';
 import { apiFetch } from '../api/client';
 import { ThemeToggle } from '../components/ThemeToggle';
 
@@ -46,7 +46,7 @@ export function LoginPage({ onLoggedIn }: LoginPageProps) {
       </div>
 
       <Card style={{ width: '100%', maxWidth: 420 }} styles={{ body: { padding: 28 } }}>
-        <Flex align="center" gap={12} style={{ marginBottom: 16 }}>
+        <Flex align="center" gap={12} style={{ marginBottom: 14 }}>
           <Flex
             align="center"
             justify="center"
@@ -64,21 +64,20 @@ export function LoginPage({ onLoggedIn }: LoginPageProps) {
           </Flex>
           <div>
             <Typography.Title level={4} style={{ margin: 0 }}>
-              Pulp Offline Registry
+              Artifact Registry
             </Typography.Title>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              内网离线制品库管理控制台
+              企业内网离线制品管理平台
             </Typography.Text>
           </div>
         </Flex>
 
-        <Space wrap size={[6, 6]} style={{ marginBottom: 22 }}>
-          {['APT', 'PyPI', 'uv Python', 'Conda', 'Docker V2'].map((tag) => (
-            <Tag key={tag} style={{ marginInlineEnd: 0 }}>
-              {tag}
-            </Tag>
-          ))}
-        </Space>
+        <Typography.Text
+          type="secondary"
+          style={{ display: 'block', marginBottom: 22, fontSize: 12 }}
+        >
+          支持 Ubuntu APT · PyPI · Python (uv) · Conda · OCI / Docker
+        </Typography.Text>
 
         <Form layout="vertical" onFinish={(v) => void handleFinish(v)}>
           <Form.Item
@@ -91,7 +90,7 @@ export function LoginPage({ onLoggedIn }: LoginPageProps) {
               prefix={<LockOutlined />}
               autoComplete="current-password"
               autoFocus
-              placeholder="输入控制台管理员密码"
+              placeholder="请输入管理员密码"
               onChange={() => {
                 if (error) setError(null);
               }}
@@ -104,7 +103,7 @@ export function LoginPage({ onLoggedIn }: LoginPageProps) {
 
           <Form.Item style={{ marginBottom: 14 }}>
             <Button type="primary" htmlType="submit" size="large" block loading={submitting}>
-              登录控制台
+              登录
             </Button>
           </Form.Item>
         </Form>
@@ -112,7 +111,7 @@ export function LoginPage({ onLoggedIn }: LoginPageProps) {
         <Flex align="center" justify="center" gap={6}>
           <SafetyCertificateOutlined style={{ color: token.colorTextSecondary }} />
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            Pulp API 凭证仅由服务端保管，不暴露至浏览器端
+            内网隔离环境 · 会话加密保护
           </Typography.Text>
         </Flex>
       </Card>

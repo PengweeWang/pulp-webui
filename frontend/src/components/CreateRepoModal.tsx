@@ -25,7 +25,7 @@ export function CreateRepoModal({
   title,
   defaultName,
   nameLabel = '仓库名称',
-  basePathLabel = '访问路径 (base_path)',
+  basePathLabel = '访问路径前缀',
   submitLabel = '创建仓库',
   loading = false,
   onSubmit,
@@ -81,8 +81,9 @@ export function CreateRepoModal({
         <Form.Item
           name="base_path"
           label={basePathLabel}
+          tooltip="用于拼接客户端接入 URL 的路径前缀，通常保持与仓库名称一致即可"
           rules={[
-            { required: true, message: '请输入访问路径' },
+            { required: true, message: '请输入访问路径前缀' },
             {
               pattern: /^[a-zA-Z0-9._/-]+$/,
               message: '仅支持字母、数字、._/-，禁止空格',
@@ -92,7 +93,7 @@ export function CreateRepoModal({
           <Input autoCorrect="off" autoCapitalize="none" spellCheck={false} />
         </Form.Item>
 
-        <Form.Item name="description" label="备注说明 (可选)">
+        <Form.Item name="description" label="描述 (可选)">
           <Input placeholder="例如：生产环境 arm64 + x86_64 专用源" />
         </Form.Item>
 

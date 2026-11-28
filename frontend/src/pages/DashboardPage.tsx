@@ -45,7 +45,6 @@ interface DashboardPageProps {
 interface RegistryRow {
   key: string;
   title: string;
-  plugin: string;
   protocol: string;
   count: number;
   unit: string;
@@ -81,8 +80,8 @@ export function DashboardPage({ onNavigate, onOpenTaskDrawer }: DashboardPagePro
       },
       {
         busyKey: 'orphan-cleanup',
-        infoMsg: '已提交 Pulp 孤儿数据清理任务',
-        errorPrefix: '提交孤儿清理失败',
+        infoMsg: '已提交存储垃圾清理任务',
+        errorPrefix: '提交存储清理失败',
       }
     );
   }
@@ -91,53 +90,50 @@ export function DashboardPage({ onNavigate, onOpenTaskDrawer }: DashboardPagePro
     {
       key: 'deb',
       title: 'Ubuntu APT',
-      plugin: 'deb',
-      protocol: 'APT / Release + Pool',
+      protocol: 'Ubuntu / Debian APT 软件包仓库',
       count: data?.counts.deb_repos ?? 0,
       unit: '个仓库',
       icon: <SafetyCertificateOutlined />,
     },
     {
       key: 'pypi',
-      title: 'PyPI Python 源',
-      plugin: 'python',
-      protocol: 'PEP 503 Simple + Twine Legacy',
+      title: 'PyPI 仓库',
+      protocol: 'Python 包索引与分发 (pip / uv)',
       count: data?.counts.python_repos ?? 0,
       unit: '个仓库',
       icon: <PythonOutlined />,
     },
     {
       key: 'uv',
-      title: 'uv Python 解释器',
-      plugin: 'file',
-      protocol: 'python-build-standalone 静态树',
+      title: 'uv Python 镜像',
+      protocol: 'uv 托管 Python 解释器镜像',
       count: data?.counts.uv_repos ?? 0,
       unit: '个仓库',
       icon: <CodeOutlined />,
     },
     {
       key: 'conda',
-      title: 'Conda 离线频道',
-      plugin: 'file',
-      protocol: 'subdir + repodata.json 索引',
+      title: 'Conda 频道',
+      protocol: 'Conda / Micromamba 离线频道',
       count: data?.counts.conda_repos ?? 0,
       unit: '个频道',
       icon: <ExperimentOutlined />,
     },
     {
       key: 'docker',
-      title: 'Docker 容器镜像',
-      plugin: 'container',
-      protocol: 'Docker Registry V2 (HTTP)',
+      title: '容器镜像',
+      protocol: 'OCI / Docker 容器镜像仓库',
       count: data?.counts.docker_repos ?? 0,
       unit: '个镜像库',
       icon: <ContainerOutlined />,
     },
   ];
 
+  const totalRepos = registries.reduce((sum, r) => sum + r.count, 0);
+
   const columns: ColumnsType<RegistryRow> = [
     {
-      title: '制品源类型',
+      title: '制品类型',
       dataIndex: 'title',
       render: (_: string, r) => (
         <Space size={8}>
@@ -147,20 +143,12 @@ export function DashboardPage({ onNavigate, onOpenTaskDrawer }: DashboardPagePro
       ),
     },
     {
-      title: 'Pulp 插件版本',
-      dataIndex: 'plugin',
-      render: (plugin: string) => {
-        const ver = data?.plugins?.[plugin];
-        return <Tag style={{ fontFamily: 'monospace' }}>{ver ? `pulp_${plugin} ${ver}` : `pulp_${plugin}`}</Tag>;
-      },
-    },
-    {
-      title: '协议与目录规范',
+      title: '用途与协议',
       dataIndex: 'protocol',
       render: (val: string) => <Typography.Text type="secondary">{val}</Typography.Text>,
     },
     {
-      title: '已建仓库数',
+      title: '仓库数量',
       dataIndex: 'count',
       sorter: (a, b) => a.count - b.count,
       render: (count: number, r) => (
@@ -190,7 +178,11 @@ export function DashboardPage({ onNavigate, onOpenTaskDrawer }: DashboardPagePro
           <Typography.Title level={4} style={{ margin: 0 }}>
             工作台概览
           </Typography.Title>
-          <Tag style={{ fontFamily: 'monospace' }}>{data?.pulp_url || '-'}</Tag>
+          {data?.public_url && (
+            <Typography.Text type="secondary" style={{ fontFamily: 'monospace', fontSize: 12 }}>
+              {data.public_url}
+            </Typography.Text>
+          )}
         </Space>
 
         <Space wrap>
@@ -202,15 +194,15 @@ export function DashboardPage({ onNavigate, onOpenTaskDrawer }: DashboardPagePro
             刷新状态
           </Button>
           <Popconfirm
-            title="确认执行 Pulp 孤儿数据清理？"
-            description="将执行 orphan_protection_time=0 清理所有无引用的孤立文件与镜像 Blob，操作不可逆。"
+            title="确认执行存储垃圾清理？"
+            description="将立即清理已删除仓库或下架软件包不再引用的残留文件与镜像层，释放磁盘空间，操作不可逆。"
             okText="确认清理"
             okButtonProps={{ danger: true, loading: cleanupBusy }}
             cancelText="取消"
             onConfirm={() => void handleOrphanCleanup()}
           >
             <Button danger icon={<DeleteOutlined />} loading={cleanupBusy}>
-              清理孤儿数据释放磁盘
+              存储垃圾清理
             </Button>
           </Popconfirm>
         </Space>
@@ -220,7 +212,7 @@ export function DashboardPage({ onNavigate, onOpenTaskDrawer }: DashboardPagePro
         <Alert
           type="error"
           showIcon
-          title={`无法连接 Pulp 服务: ${(overviewQuery.error as Error).message}`}
+          title={`获取系统运行状态失败: ${(overviewQuery.error as Error).message}`}
         />
       ) : (
         <>
@@ -229,11 +221,11 @@ export function DashboardPage({ onNavigate, onOpenTaskDrawer }: DashboardPagePro
               <Card
                 size="small"
                 loading={overviewQuery.isLoading}
-                title="服务节点状态"
+                title="服务健康状态"
                 extra={
                   data?.database_connected ? (
                     <Tag icon={<CheckCircleOutlined />} color="success">
-                      健康运行
+                      运行正常
                     </Tag>
                   ) : (
                     <Tag icon={<CloseCircleOutlined />} color="error">
@@ -246,15 +238,16 @@ export function DashboardPage({ onNavigate, onOpenTaskDrawer }: DashboardPagePro
                 <Row gutter={16}>
                   <Col span={12}>
                     <Statistic
-                      title="在线 Workers"
+                      title="调度节点"
                       value={data?.online_workers ?? 0}
+                      suffix="在线"
                       prefix={<ClusterOutlined />}
                     />
                   </Col>
                   <Col span={12}>
                     <Statistic
-                      title="PostgreSQL"
-                      value={data?.database_connected ? 'Connected' : 'Down'}
+                      title="元数据服务"
+                      value={data?.database_connected ? '正常' : '异常'}
                       prefix={<DatabaseOutlined />}
                     />
                   </Col>
@@ -269,7 +262,7 @@ export function DashboardPage({ onNavigate, onOpenTaskDrawer }: DashboardPagePro
                 title={
                   <Space size={6}>
                     <HddOutlined />
-                    <span>Pulp 存储卷使用率 ({usedPct}%)</span>
+                    <span>存储空间使用率 ({usedPct}%)</span>
                   </Space>
                 }
                 extra={
@@ -282,18 +275,24 @@ export function DashboardPage({ onNavigate, onOpenTaskDrawer }: DashboardPagePro
                 style={{ height: '100%' }}
               >
                 <Progress percent={usedPct} status="active" style={{ marginBottom: 14 }} />
-                <Space wrap size={[6, 6]}>
-                  {Object.entries(data?.plugins || {}).map(([name, ver]) => (
-                    <Tag key={name} style={{ fontFamily: 'monospace', marginInlineEnd: 0 }}>
-                      pulp_{name}: v{ver}
-                    </Tag>
-                  ))}
-                </Space>
+                <Flex justify="space-between" align="center" wrap="wrap" gap={8}>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    共托管 <strong className="tabular-nums">{totalRepos}</strong> 个制品仓库，覆盖 5 类离线制品生态
+                  </Typography.Text>
+                  <Button
+                    type="link"
+                    size="small"
+                    style={{ padding: 0 }}
+                    onClick={() => onNavigate('docs/architecture')}
+                  >
+                    查看底层架构与插件版本 →
+                  </Button>
+                </Flex>
               </Card>
             </Col>
           </Row>
 
-          <Card size="small" title="托管软件源与插件状态">
+          <Card size="small" title="制品仓库总览">
             <Table<RegistryRow>
               size="small"
               rowKey="key"
@@ -313,10 +312,10 @@ export function DashboardPage({ onNavigate, onOpenTaskDrawer }: DashboardPagePro
 
       <Card
         size="small"
-        title="近期任务流水"
+        title="最近任务"
         extra={
           <Button type="link" size="small" onClick={() => onNavigate('tasks')}>
-            查看全部任务与审计 →
+            查看全部 →
           </Button>
         }
       >

@@ -255,7 +255,7 @@ export function UvPage({
     }
     setInspected(res.items);
     if (autoImport && !allValid) {
-      setInspectNotice('存在未能自动识别 +<tag>- 版本的归档，请核对 relative_path 后点击入库');
+      setInspectNotice('存在未能自动识别版本或平台的归档，请核对目标路径后点击导入');
     }
   }
 
@@ -278,7 +278,7 @@ export function UvPage({
       },
       {
         busyKey: 'remove-files',
-        successMsg: '已移除选中文件并刷新 Publication',
+        successMsg: '已移除选中文件并更新索引',
         errorPrefix: '移除文件失败',
       }
     );
@@ -289,7 +289,7 @@ export function UvPage({
     const target = selectedRepo;
     modal.confirm({
       title: `确认删除 uv Python 仓库 ${target}？`,
-      content: '将解绑 File Distribution 并删除该仓库。',
+      content: '将删除该 Python 镜像仓库及其访问配置，底层残留文件可通过概览页「存储垃圾清理」释放。',
       okText: '确认删除',
       okButtonProps: { danger: true },
       cancelText: '取消',
@@ -365,14 +365,14 @@ export function UvPage({
       ),
     },
     {
-      title: '架构 Triple',
+      title: '目标平台',
       dataIndex: 'triple',
       width: 220,
       sorter: (a, b) => (a.triple || '').localeCompare(b.triple || ''),
       render: (t: string) => <span style={{ fontFamily: 'monospace' }}>{t || '-'}</span>,
     },
     {
-      title: '期望路径 (relative_path)',
+      title: '期望存储路径',
       dataIndex: 'relative_path',
       render: (p: string, item) => (
         <Space size={6} wrap>
@@ -401,7 +401,7 @@ export function UvPage({
 
   const fileColumns: ColumnsType<StoredFile> = [
     {
-      title: '路径 (relative_path)',
+      title: '文件路径',
       dataIndex: 'relative_path',
       sorter: (a, b) => a.relative_path.localeCompare(b.relative_path),
       render: (p: string) => <span style={{ fontFamily: 'monospace' }}>{p}</span>,
@@ -438,7 +438,7 @@ export function UvPage({
             已解析
           </Tag>
         ) : (
-          <Tooltip title={row.error || '需核对文件名与 relative_path'}>
+          <Tooltip title={row.error || '请核对版本与目标路径'}>
             <Tag icon={<WarningOutlined />} color="warning">
               {row.error || '需核对'}
             </Tag>
@@ -463,13 +463,13 @@ export function UvPage({
       render: (v: string) => <strong className="tabular-nums">{v || '-'}</strong>,
     },
     {
-      title: '目标 Triple',
+      title: '目标平台',
       dataIndex: 'triple',
       width: 190,
       render: (t: string) => <span style={{ fontFamily: 'monospace' }}>{t || '-'}</span>,
     },
     {
-      title: 'Pulp relative_path (可编辑)',
+      title: '目标路径 (可编辑)',
       key: 'rel',
       width: 290,
       render: (_: unknown, item, idx) => (
@@ -520,12 +520,11 @@ export function UvPage({
       />
 
       <RepoWorkspaceHeader
-        title="uv Python 解释器镜像 (pulp_file)"
+        title="uv Python 镜像"
         repos={repos.map((r) => ({
           value: r.name,
           label: r.name,
           description: `/pulp/content/${r.base_path || r.name}/`,
-          badge: r.ecosystem || r.pulp_labels?.ecosystem || 'file',
         }))}
         selectedRepo={selectedRepo}
         onSelectRepo={(v) => {
@@ -546,23 +545,23 @@ export function UvPage({
             loading={isBusy('manifest-upload')}
             onClick={() => manifestInputRef.current?.click()}
           >
-            导入目标清单
+            导入版本清单
           </Button>
         }
         onOpenImport={() => setImportOpen(true)}
-        importLabel="增量上传解释器"
+        importLabel="上传解释器"
         metrics={[
           {
-            label: '镜像 URL (UV_PYTHON_INSTALL_MIRROR)',
+            label: '镜像地址',
             value: <code>{mirrorUrl}</code>,
             copyText: mirrorUrl,
           },
           {
-            label: '托管解释器文件数',
+            label: '解释器数量',
             value: <span className="tabular-nums">{files.length} 个</span>,
           },
           {
-            label: '目标清单覆盖度',
+            label: '清单覆盖度',
             value: matrix?.has_manifest ? (
               <span className="tabular-nums">
                 {presentCount} / {totalMatrixCount} 已就绪
@@ -572,7 +571,7 @@ export function UvPage({
             ),
           },
           {
-            label: 'Publication 状态',
+            label: '发布状态',
             value: currentRepo?.latest_publication ? (
               <Tag color="success" style={{ marginInlineEnd: 0 }}>
                 已发布
@@ -751,7 +750,7 @@ export function UvPage({
       ) : null}
 
       <Modal
-        title={`增量上传 Python 解释器归档到 ${selectedRepo}`}
+        title={`上传 Python 解释器到 ${selectedRepo}`}
         open={importOpen}
         onCancel={closeImportModal}
         footer={null}
@@ -767,7 +766,7 @@ export function UvPage({
             autoImport={autoImport}
             onAutoImportChange={setAutoImport}
             disabled={isBusy('inspect') || isBusy('import')}
-            actionLabel="解析路径与版本"
+            actionLabel="解析归档信息"
             onSelectSources={handleInspectSources}
           />
 
@@ -776,7 +775,7 @@ export function UvPage({
           {inspected.length > 0 && (
             <Card
               size="small"
-              title={`已解析 ${inspected.length} 个归档（可微调 relative_path）`}
+              title={`已解析 ${inspected.length} 个归档`}
               extra={
                 <Space>
                   <Button size="small" onClick={clearInspected}>
@@ -790,7 +789,7 @@ export function UvPage({
                     disabled={hasEmptyRelPath}
                     onClick={() => void handleImport()}
                   >
-                    增量入库并发布 ({inspected.length})
+                    确认导入 ({inspected.length})
                   </Button>
                 </Space>
               }

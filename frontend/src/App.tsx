@@ -14,6 +14,7 @@ import {
   Space,
   Spin,
   theme,
+  Tooltip,
   Typography,
 } from 'antd';
 import type { MenuProps } from 'antd';
@@ -63,45 +64,54 @@ type NavKey = 'dashboard' | 'deb' | 'pypi' | 'uv' | 'conda' | 'docker' | 'tasks'
 type AuthState = 'loading' | 'unauthenticated' | 'authenticated' | 'backend_error';
 
 const VALID_NAVS: NavKey[] = ['dashboard', 'deb', 'pypi', 'uv', 'conda', 'docker', 'tasks', 'docs'];
-const DOC_SECTION_IDS: DocSectionId[] = ['overview', 'deb', 'pypi', 'uv', 'conda', 'docker', 'faq'];
+const DOC_SECTION_IDS: DocSectionId[] = [
+  'overview',
+  'deb',
+  'pypi',
+  'uv',
+  'conda',
+  'docker',
+  'architecture',
+  'faq',
+];
 const ECO_KEYS = new Set<string>(['deb', 'pypi', 'uv', 'conda', 'docker']);
 
 const NAV_GROUPS: {
   label: string;
-  items: { key: NavKey; label: string; plugin: string }[];
+  items: { key: NavKey; label: string }[];
 }[] = [
   {
     label: '平台概览',
-    items: [{ key: 'dashboard', label: '工作台概览', plugin: '' }],
+    items: [{ key: 'dashboard', label: '工作台概览' }],
   },
   {
-    label: '离线软件源',
+    label: '制品仓库',
     items: [
-      { key: 'deb', label: 'Ubuntu APT', plugin: 'pulp_deb' },
-      { key: 'pypi', label: 'PyPI 源', plugin: 'pulp_python' },
-      { key: 'uv', label: 'uv Python', plugin: 'pulp_file' },
-      { key: 'conda', label: 'Conda 频道', plugin: 'pulp_file' },
-      { key: 'docker', label: 'Docker 镜像', plugin: 'pulp_container' },
+      { key: 'deb', label: 'Ubuntu APT' },
+      { key: 'pypi', label: 'PyPI 仓库' },
+      { key: 'uv', label: 'uv Python 镜像' },
+      { key: 'conda', label: 'Conda 频道' },
+      { key: 'docker', label: '容器镜像' },
     ],
   },
   {
     label: '运维与文档',
     items: [
-      { key: 'tasks', label: '任务与审计', plugin: '' },
-      { key: 'docs', label: '操作文档', plugin: '' },
+      { key: 'tasks', label: '任务与审计' },
+      { key: 'docs', label: '接入文档' },
     ],
   },
 ];
 
 const NAV_TITLES: Record<NavKey, string> = {
   dashboard: '工作台概览',
-  deb: 'Ubuntu APT 仓库',
-  pypi: 'PyPI Python 包源',
-  uv: 'uv Python 解释器镜像',
-  conda: 'Conda 离线频道',
-  docker: 'Docker 镜像仓库',
-  tasks: '任务中心与审计日志',
-  docs: '操作文档',
+  deb: 'Ubuntu APT',
+  pypi: 'PyPI 仓库',
+  uv: 'uv Python 镜像',
+  conda: 'Conda 频道',
+  docker: '容器镜像',
+  tasks: '任务与审计',
+  docs: '接入文档',
 };
 
 function parseHashNav(): { nav: NavKey; docsSection: DocSectionId } {
@@ -176,11 +186,11 @@ export function App() {
 
   useEffect(() => {
     if (authState === 'authenticated') {
-      document.title = `${NAV_TITLES[activeNav]} - Pulp Offline Registry`;
+      document.title = `${NAV_TITLES[activeNav]} - 离线制品管理平台`;
     } else if (authState === 'unauthenticated') {
-      document.title = '登录 - Pulp Offline Registry';
+      document.title = '登录 - 离线制品管理平台';
     } else {
-      document.title = 'Pulp Offline Registry';
+      document.title = '离线制品管理平台';
     }
   }, [authState, activeNav]);
 
@@ -290,8 +300,8 @@ export function App() {
         <Card style={{ maxWidth: 480, width: '100%' }}>
           <Result
             status="error"
-            title="后端服务暂不可用"
-            subTitle={backendErrorMsg || '无法连接 Pulp WebUI 后端接口，请检查容器与 Pulp 状态后重试。'}
+            title="服务暂不可用"
+            subTitle={backendErrorMsg || '无法连接制品库后端服务，请检查服务运行状态后重试。'}
             extra={[
               <Button
                 key="retry"
@@ -355,10 +365,9 @@ export function App() {
         label: (
           <Flex justify="space-between" align="center" gap={8}>
             <span>{item.label}</span>
-            {count !== null && (
+            {count !== null && count > 0 && (
               <Badge
                 count={count}
-                showZero
                 color={
                   item.key === 'tasks' && runningCount > 0
                     ? token.colorPrimary
@@ -411,7 +420,7 @@ export function App() {
         {!collapsed && (
           <div style={{ minWidth: 0, lineHeight: 1.25 }}>
             <Typography.Text strong style={{ display: 'block', fontSize: 13 }} ellipsis>
-              Pulp Registry
+              Artifact Registry
             </Typography.Text>
             <Typography.Text type="secondary" style={{ fontSize: 11 }} ellipsis>
               离线制品管理平台
@@ -443,13 +452,18 @@ export function App() {
           }}
         >
           <Flex justify="space-between" align="center" style={{ marginBottom: 4 }}>
-            <Badge
-              status={overview?.database_connected ? 'success' : 'warning'}
-              text={overview?.database_connected ? 'Pulp 在线' : '检查连接...'}
-            />
-            <Typography.Text type="secondary" className="tabular-nums" style={{ fontSize: 11 }}>
-              {overview ? `${overview.online_workers} workers` : '-'}
-            </Typography.Text>
+            <Tooltip
+              title={
+                overview
+                  ? `存储引擎在线 · 调度节点数: ${overview.online_workers}`
+                  : '正在检查后端连通性'
+              }
+            >
+              <Badge
+                status={overview?.database_connected ? 'success' : 'warning'}
+                text={overview?.database_connected ? '服务正常' : '连接检查中...'}
+              />
+            </Tooltip>
           </Flex>
           <Typography.Text
             type="secondary"
@@ -549,13 +563,12 @@ export function App() {
                 currentKey={activeNav}
                 currentLabel={NAV_TITLES[activeNav]}
                 siblings={
-                  activeGroup?.label === '离线软件源'
+                  activeGroup?.label === '制品仓库'
                     ? activeGroup.items.map((item) => {
                         const b = badgeForKey(item.key);
                         return {
                           key: item.key,
                           label: item.label,
-                          plugin: item.plugin,
                           badge: b ?? undefined,
                         };
                       })
@@ -582,7 +595,7 @@ export function App() {
                   icon={runningCount > 0 ? <LoadingOutlined spin /> : <HistoryOutlined />}
                   onClick={() => setTaskDrawerOpen(true)}
                 >
-                  {!isMobile && (runningCount > 0 ? `进行中 (${runningCount})` : '任务监控')}
+                  {!isMobile && (runningCount > 0 ? `任务 (${runningCount})` : '后台任务')}
                 </Button>
               </Badge>
 
@@ -610,7 +623,13 @@ export function App() {
             <Suspense fallback={<PageFallback />}>
               {activeNav === 'dashboard' && (
                 <DashboardPage
-                  onNavigate={(k) => navigateTo(k as NavKey)}
+                  onNavigate={(k) => {
+                    if (k.startsWith('docs/')) {
+                      navigateTo('docs', k.split('/')[1] as DocSectionId);
+                    } else {
+                      navigateTo(k as NavKey);
+                    }
+                  }}
                   onOpenTaskDrawer={() => setTaskDrawerOpen(true)}
                 />
               )}
