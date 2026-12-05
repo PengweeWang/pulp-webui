@@ -246,6 +246,13 @@ export function DocsPage({ initialSection = 'overview', onSectionChange, onNavig
         '使用 Registry V2 API 托管镜像，借助 skopeo 将 docker save 归档流式推送至本地 Push 仓库；支持多架构 Manifest List (listed_manifests) 子层关系识别及未打标签镜像清理。',
     },
     {
+      key: 'auth',
+      ecosystem: '部署形态与初始认证',
+      plugin: 'pulp-one / s6 + Nginx',
+      mechanism:
+        '一体化镜像 pulp-one 通过 s6-overlay 托管 Pulp 全栈与独立 Python 3.12 虚拟环境中的 WebUI，经 Pulp Nginx (/etc/nginx/pulp/webui.conf) 统一挂载于 /webui/；未预设密码时由 /api/v1/auth/status 与 /api/v1/auth/setup 引导初始化并写入 /data/.pulp_password（随即锁死 /setup），WEBUI_PULP_PUBLIC_URL=auto 动态跟随当前访问地址。',
+    },
+    {
       key: 'staging',
       ecosystem: '上传与垃圾清理',
       plugin: 'FastAPI Staging + Pulp Core',
@@ -364,7 +371,7 @@ export function DocsPage({ initialSection = 'overview', onSectionChange, onNavig
                   <Typography.Title level={5}>Ubuntu APT 操作步骤</Typography.Title>
                   <ol>
                     <li>
-                      <strong>新建仓库</strong>：按 Ubuntu 发行版区分建库（例如 <code>ubuntu-2404</code> 对应 <code>noble</code>、<code>ubuntu-2204</code> 对应 <code>jammy</code>）；同一仓库可混传 <code>amd64</code> 与 <code>arm64</code> 安装包。
+                      <strong>新建仓库</strong>：按 Ubuntu 发行版区分建库（如 <code>ubuntu-2404</code> 对应 <code>noble</code>、<code>ubuntu-2204</code> 对应 <code>jammy</code>、<code>ubuntu-2004</code> 对应 <code>focal</code>、<code>ubuntu-1804</code> 对应 <code>bionic</code>，系统会按仓库名自动预填代号）；同一仓库可混传 <code>amd64</code> 与 <code>arm64</code> 安装包。
                     </li>
                     <li>
                       <strong>导入 .deb 或 .zip 合集</strong>：在导入弹窗确认发行版代号（Codename）与组件（默认 <code>main</code>）后拖入安装包或 <code>.zip</code> 压缩包，系统将自动提取、入库并更新仓库索引。
