@@ -75,7 +75,7 @@ jobs:
           fi
 
   build-and-push:
-    name: Build And Push (${{ matrix.platform_id }})
+    name: Build And Push (${{ matrix.image }} ${{ matrix.platform_id }})
     if: github.event_name != 'pull_request'
     needs:
       - test-backend
@@ -88,10 +88,24 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: linux/amd64
+          - image: pulp-webui
+            dockerfile: Dockerfile
+            platform: linux/amd64
             platform_id: amd64
             runner: ubuntu-24.04
-          - platform: linux/arm64
+          - image: pulp-webui
+            dockerfile: Dockerfile
+            platform: linux/arm64
+            platform_id: arm64
+            runner: ubuntu-24.04-arm
+          - image: pulp-one
+            dockerfile: Dockerfile.allinone
+            platform: linux/amd64
+            platform_id: amd64
+            runner: ubuntu-24.04
+          - image: pulp-one
+            dockerfile: Dockerfile.allinone
+            platform: linux/arm64
             platform_id: arm64
             runner: ubuntu-24.04-arm
     steps:
@@ -102,7 +116,7 @@ jobs:
         id: registry
         run: |
           owner=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')
-          echo "image=ghcr.io/${owner}/pulp-webui" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${owner}/${{ matrix.image }}" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -119,32 +133,32 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: Dockerfile
+          file: ${{ matrix.dockerfile }}
           platforms: ${{ matrix.platform }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.title=pulp-webui
+            org.opencontainers.image.title=${{ matrix.image }}
           outputs: type=image,name=${{ steps.registry.outputs.image }},push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=pulp-webui-${{ matrix.platform_id }}
-          cache-to: type=gha,mode=max,scope=pulp-webui-${{ matrix.platform_id }}
+          cache-from: type=gha,scope=${{ matrix.image }}-${{ matrix.platform_id }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}-${{ matrix.platform_id }}
 
       - name: Export image digest
         run: |
-          mkdir -p /tmp/digests
+          mkdir -p /tmp/digests/${{ matrix.image }}
           digest='${{ steps.build.outputs.digest }}'
-          touch "/tmp/digests/${digest#sha256:}"
+          touch "/tmp/digests/${{ matrix.image }}/${digest#sha256:}"
 
       - name: Upload digest artifact
         uses: actions/upload-artifact@v4
         with:
-          name: digests-${{ matrix.platform_id }}
-          path: /tmp/digests/*
+          name: digests-${{ matrix.image }}-${{ matrix.platform_id }}
+          path: /tmp/digests/${{ matrix.image }}/*
           if-no-files-found: error
           retention-days: 1
 
   merge-manifests:
-    name: Merge Multi-Arch Manifest
+    name: Merge Multi-Arch Manifest (${{ matrix.image }})
     if: github.event_name != 'pull_request'
     needs:
       - build-and-push
@@ -152,6 +166,12 @@ jobs:
     permissions:
       contents: read
       packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - pulp-webui
+          - pulp-one
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -160,7 +180,7 @@ jobs:
         id: registry
         run: |
           owner=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')
-          echo "image=ghcr.io/${owner}/pulp-webui" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${owner}/${{ matrix.image }}" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -186,17 +206,17 @@ jobs:
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.title=pulp-webui
+            org.opencontainers.image.title=${{ matrix.image }}
 
       - name: Download digest artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: digests-*
-          path: /tmp/digests
+          pattern: digests-${{ matrix.image }}-*
+          path: /tmp/digests/${{ matrix.image }}
           merge-multiple: true
 
       - name: Create multi-arch manifest list
-        working-directory: /tmp/digests
+        working-directory: /tmp/digests/${{ matrix.image }}
         env:
           DOCKER_METADATA_OUTPUT_JSON: ${{ steps.meta.outputs.json }}
         run: |
@@ -232,7 +252,7 @@ jobs:
             exit 1
           fi
           {
-            echo "## Multi-Arch Image Published"
+            echo "## Multi-Arch Image Published (${{ matrix.image }})"
             echo ""
             echo "Image: \`${{ steps.registry.outputs.image }}\`"
             echo ""

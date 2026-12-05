@@ -19,12 +19,17 @@ export function setUnauthorizedHandler(fn: (reason?: string) => void) {
   onUnauthorized = fn;
 }
 
+export function resolveApiUrl(url: string): string {
+  if (/^https?:\/\//i.test(url)) return url;
+  return url.startsWith('/') ? url.slice(1) : url;
+}
+
 export async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (init?.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  const resp = await fetch(url, {
+  const resp = await fetch(resolveApiUrl(url), {
     ...init,
     headers,
     credentials: 'same-origin',
@@ -64,7 +69,7 @@ function postFormWithProgress<T>(
       return;
     }
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', url, true);
+    xhr.open('POST', resolveApiUrl(url), true);
     xhr.withCredentials = true;
 
     const onAbort = () => xhr.abort();
@@ -295,7 +300,7 @@ export function subscribeTaskStream(
   onStatusChange?: (status: StreamStatus) => void
 ): () => void {
   onStatusChange?.('connecting');
-  const es = new EventSource('/api/v1/tasks/stream', { withCredentials: true });
+  const es = new EventSource(resolveApiUrl('/api/v1/tasks/stream'), { withCredentials: true });
   es.onopen = () => onStatusChange?.('open');
   es.onerror = () => onStatusChange?.('reconnecting');
   es.addEventListener('snapshot', (ev) => {

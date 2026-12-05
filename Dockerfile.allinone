@@ -1,0 +1,58 @@
+# Stage 1: Build offline frontend bundle (no external runtime dependencies)
+FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim AS frontend-builder
+ARG TARGETARCH
+WORKDIR /build/frontend
+RUN apt-get update && apt-get install -y --no-install-recommends curl xz-utils ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && ARCH="$(uname -m)" \
+    && case "$ARCH" in x86_64) NODE_ARCH=x64 ;; aarch64|arm64) NODE_ARCH=arm64 ;; *) NODE_ARCH="${TARGETARCH:-x64}" ;; esac \
+    && curl -fsSL "https://nodejs.org/dist/v22.14.0/node-v22.14.0-linux-${NODE_ARCH}.tar.xz" | tar -xJ -C /usr/local --strip-components=1 \
+    && npm install -g pnpm@12.5.1
+COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile
+COPY frontend/ ./
+RUN pnpm build
+
+# Stage 2: All-in-one Pulp + WebUI single-port image (WebUI mounted at /webui/)
+FROM ghcr.io/pulp/pulp:latest
+
+WORKDIR /opt/pulp-webui
+COPY backend/pyproject.toml backend/uv.lock ./
+RUN UV_HTTP_TIMEOUT=300 uv sync --frozen --no-dev --no-install-project --python /usr/bin/python3.12
+
+COPY backend/app ./app
+COPY --from=frontend-builder /build/frontend/dist ./static
+
+COPY deploy/pulp-one/nginx-webui.conf /etc/nginx/pulp/webui.conf
+COPY deploy/pulp-one/pulp-one-prep.sh /etc/init/pulp-one-prep
+COPY deploy/pulp-one/pulp-webui-run.sh /etc/init/pulp-webui
+
+RUN chmod +x /etc/init/pulp-one-prep /etc/init/pulp-webui \
+    && mkdir -p /import /data \
+        /etc/s6-overlay/s6-rc.d/pulp-one-prep/dependencies.d \
+        /etc/s6-overlay/s6-rc.d/pulp-webui/dependencies.d \
+    && printf 'oneshot\n' > /etc/s6-overlay/s6-rc.d/pulp-one-prep/type \
+    && printf '#!/usr/bin/execlineb -S0\n\nwith-contenv\n\nforeground { s6-echo "Calling /etc/init/pulp-one-prep" }\n/etc/init/pulp-one-prep\n' > /etc/s6-overlay/s6-rc.d/pulp-one-prep/up \
+    && chmod +x /etc/s6-overlay/s6-rc.d/pulp-one-prep/up \
+    && touch /etc/s6-overlay/s6-rc.d/pulp-one-prep/dependencies.d/base \
+        /etc/s6-overlay/s6-rc.d/postgres-prepare/dependencies.d/pulp-one-prep \
+        /etc/s6-overlay/s6-rc.d/pulpcore-api/dependencies.d/pulp-one-prep \
+        /etc/s6-overlay/s6-rc.d/pulpcore-content/dependencies.d/pulp-one-prep \
+        /etc/s6-overlay/s6-rc.d/pulpcore-worker@1/dependencies.d/pulp-one-prep \
+        /etc/s6-overlay/s6-rc.d/user/contents.d/pulp-one-prep \
+    && printf 'longrun\n' > /etc/s6-overlay/s6-rc.d/pulp-webui/type \
+    && printf '#!/usr/bin/execlineb -P\nwith-contenv\nforeground { s6-echo "Calling /etc/init/pulp-webui" }\n/etc/init/pulp-webui\n' > /etc/s6-overlay/s6-rc.d/pulp-webui/run \
+    && chmod +x /etc/s6-overlay/s6-rc.d/pulp-webui/run \
+    && touch /etc/s6-overlay/s6-rc.d/pulp-webui/dependencies.d/base \
+        /etc/s6-overlay/s6-rc.d/pulp-webui/dependencies.d/pulp-one-prep \
+        /etc/s6-overlay/s6-rc.d/pulp-webui/dependencies.d/postgres-prepare \
+        /etc/s6-overlay/s6-rc.d/pulp-webui/dependencies.d/pulpcore-api \
+        /etc/s6-overlay/s6-rc.d/user/contents.d/pulp-webui
+
+ENV PYTHONUNBUFFERED=1 \
+    WEBUI_ALLINONE=true \
+    WEBUI_PULP_URL=http://127.0.0.1:80 \
+    WEBUI_PULP_PUBLIC_URL=auto \
+    WEBUI_IMPORT_DIR=/import \
+    WEBUI_DATA_DIR=/data \
+    WEBUI_STATIC_DIR=/opt/pulp-webui/static

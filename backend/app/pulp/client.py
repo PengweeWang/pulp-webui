@@ -39,7 +39,7 @@ class PulpClient:
     def _client(self, timeout: float = 120.0) -> httpx.AsyncClient:
         return httpx.AsyncClient(
             base_url=self.base_url,
-            auth=(self.settings.pulp_username, self.settings.pulp_password),
+            auth=(self.settings.pulp_username, self.settings.resolved_pulp_password()),
             verify=not self.settings.pulp_insecure_ssl,
             timeout=httpx.Timeout(timeout, connect=10.0),
         )
@@ -154,7 +154,10 @@ class PulpClient:
 
     async def resolved_public_url(self) -> str:
         if self.settings.pulp_public_url:
-            return self.settings.pulp_public_url.rstrip("/")
+            val = self.settings.pulp_public_url.strip()
+            if val.lower() == "auto":
+                return "auto"
+            return val.rstrip("/")
         try:
             st = await self.status()
             origin = st.get("content_settings", {}).get("content_origin")

@@ -70,16 +70,32 @@ def verify_session_token(token: str) -> dict[str, Any] | None:
 
 def verify_admin_password(password: str) -> bool:
     expected = get_settings().resolved_admin_password()
+    if not expected:
+        return False
     return hmac.compare_digest(password.encode("utf-8"), expected.encode("utf-8"))
+
+
+def extract_session_token(
+    session_cookie: str | None = None,
+    authorization: str | None = None,
+) -> str | None:
+    if session_cookie:
+        return session_cookie
+    if authorization and authorization.lower().startswith("bearer "):
+        return authorization[7:].strip()
+    return None
 
 
 def require_admin(
     session_cookie: str | None = Cookie(default=None, alias=COOKIE_NAME),
     authorization: str | None = Header(default=None),
 ) -> str:
-    token = session_cookie
-    if not token and authorization and authorization.lower().startswith("bearer "):
-        token = authorization[7:].strip()
+    if get_settings().is_setup_required():
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="系统尚未完成初始密码设置",
+        )
+    token = extract_session_token(session_cookie, authorization)
     if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

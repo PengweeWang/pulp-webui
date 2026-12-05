@@ -350,3 +350,75 @@ def test_zip_auto_extract_for_all_ecosystems(tmp_path: Path, monkeypatch: pytest
     assert len(res_conda) == 1
     assert inspect_conda_package(res_conda[0].disk_path)["subdir"] == "linux-64"
     cleanup_temp_paths([SourceRef(source=f.source, path=f.rel_path) for f in res_conda])
+
+
+def test_initial_password_setup_and_lock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "data").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "import").mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("WEBUI_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("WEBUI_IMPORT_DIR", str(tmp_path / "import"))
+    monkeypatch.delenv("WEBUI_PULP_PASSWORD", raising=False)
+    monkeypatch.delenv("WEBUI_ADMIN_PASSWORD", raising=False)
+    monkeypatch.delenv("PULP_DEFAULT_ADMIN_PASSWORD", raising=False)
+    monkeypatch.setenv("WEBUI_ALLINONE", "true")
+
+    from fastapi.testclient import TestClient
+
+    from app.config import get_settings
+    import app.db as db_mod
+    from app.main import app
+    from app.routers import auth as auth_router
+    import app.workers.task_runner as tr_mod
+
+    get_settings.cache_clear()
+    db_mod._db = db_mod.Database(tmp_path / "data" / "webui.db")
+    tr_mod._runner = tr_mod.TaskRunner(db_mod._db)
+
+    admin_exists = {"value": False}
+    saved_pw = {"value": ""}
+
+    def fake_check(_settings):
+        return admin_exists["value"]
+
+    def fake_set(_settings, pw: str):
+        admin_exists["value"] = True
+        saved_pw["value"] = pw
+
+    async def fake_verify(_settings, pw: str) -> bool:
+        return admin_exists["value"] and pw == saved_pw["value"]
+
+    monkeypatch.setattr(auth_router, "_check_pulp_admin_exists", fake_check)
+    monkeypatch.setattr(auth_router, "_set_pulp_admin_password", fake_set)
+    monkeypatch.setattr(auth_router, "_verify_pulp_credentials", fake_verify)
+
+    with TestClient(app) as client:
+        st = client.get("/api/v1/auth/status").json()
+        assert st["setup_required"] is True
+        assert st["authenticated"] is False
+        assert st["allinone"] is True
+        assert st["pulp_admin_exists"] is False
+
+        # Empty password login must always be rejected
+        assert client.post("/api/v1/auth/login", json={"password": ""}).status_code in (400, 401)
+        assert client.get("/api/v1/auth/me").status_code == 401
+
+        # Too-short password rejected
+        assert client.post("/api/v1/auth/setup", json={"password": "123"}).status_code == 400
+
+        # Valid initial setup creates password, persists .pulp_password, and sets session cookie
+        res = client.post("/api/v1/auth/setup", json={"password": "StrongPass123!"}).json()
+        assert res["authenticated"] is True
+        assert res["setup_required"] is False
+        assert saved_pw["value"] == "StrongPass123!"
+        assert (tmp_path / "data" / ".pulp_password").read_text(encoding="utf-8") == "StrongPass123!"
+
+        # Setup endpoint must lock permanently once initialized
+        assert client.post("/api/v1/auth/setup", json={"password": "AnotherPass123!"}).status_code == 403
+
+        # Authenticated endpoints now work, and re-login works with initialized password
+        assert client.get("/api/v1/auth/me").status_code == 200
+        client.post("/api/v1/auth/logout")
+        assert client.get("/api/v1/auth/me").status_code == 401
+        assert client.post("/api/v1/auth/login", json={"password": "StrongPass123!"}).status_code == 200
+        assert client.get("/api/v1/auth/me").status_code == 200
+

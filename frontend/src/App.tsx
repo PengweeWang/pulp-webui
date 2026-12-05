@@ -36,12 +36,13 @@ import {
   SafetyCertificateOutlined,
 } from '@ant-design/icons';
 import {
-  ApiError,
   apiFetch,
   setUnauthorizedHandler,
   subscribeTaskStream,
   type StreamStatus,
 } from './api/client';
+import { usePublicEndpoints } from './hooks/useWorkspace';
+import type { AuthSetupInfo } from './pages/LoginPage';
 import { BreadcrumbProvider, TopBreadcrumbs } from './components/Breadcrumbs';
 import { GlobalTaskDrawer } from './components/GlobalTaskDrawer';
 import { ThemeToggle, useThemeMode } from './components/ThemeToggle';
@@ -145,6 +146,7 @@ export function App() {
 
   const initialRoute = parseHashNav();
   const [authState, setAuthState] = useState<AuthState>('loading');
+  const [setupInfo, setSetupInfo] = useState<AuthSetupInfo | null>(null);
   const [backendErrorMsg, setBackendErrorMsg] = useState<string>('');
   const [activeNav, setActiveNav] = useState<NavKey>(initialRoute.nav);
   const [docsSection, setDocsSection] = useState<DocSectionId>(initialRoute.docsSection);
@@ -188,25 +190,38 @@ export function App() {
     if (authState === 'authenticated') {
       document.title = `${NAV_TITLES[activeNav]} - 离线制品管理平台`;
     } else if (authState === 'unauthenticated') {
-      document.title = '登录 - 离线制品管理平台';
+      document.title = `${setupInfo?.setupRequired ? '初始化设置' : '登录'} - 离线制品管理平台`;
     } else {
       document.title = '离线制品管理平台';
     }
-  }, [authState, activeNav]);
+  }, [authState, activeNav, setupInfo?.setupRequired]);
 
   const checkAuth = useCallback(async () => {
     setAuthState('loading');
     setBackendErrorMsg('');
     try {
-      await apiFetch('/api/v1/auth/me');
-      setAuthState('authenticated');
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        setAuthState('unauthenticated');
+      const st = await apiFetch<{
+        authenticated: boolean;
+        setup_required: boolean;
+        allinone: boolean;
+        pulp_admin_exists: boolean | null;
+        username: string;
+      }>('/api/v1/auth/status');
+      if (st.authenticated) {
+        setSetupInfo(null);
+        setAuthState('authenticated');
       } else {
-        setBackendErrorMsg(err instanceof Error ? err.message : '无法连接后端服务');
-        setAuthState('backend_error');
+        setSetupInfo({
+          setupRequired: st.setup_required,
+          allinone: st.allinone,
+          pulpAdminExists: st.pulp_admin_exists,
+          username: st.username,
+        });
+        setAuthState('unauthenticated');
       }
+    } catch (err) {
+      setBackendErrorMsg(err instanceof Error ? err.message : '无法连接后端服务');
+      setAuthState('backend_error');
     }
   }, []);
 
@@ -318,10 +333,19 @@ export function App() {
     );
   }
 
+  const overview = overviewQuery.data;
+  const { publicUrl: resolvedPublicUrl } = usePublicEndpoints(overview?.public_url);
+
   if (authState === 'unauthenticated') {
     return (
       <Suspense fallback={<Flex align="center" justify="center" style={{ minHeight: '100vh' }}><Spin size="large" /></Flex>}>
-        <LoginPage onLoggedIn={() => setAuthState('authenticated')} />
+        <LoginPage
+          setupInfo={setupInfo}
+          onLoggedIn={() => {
+            setSetupInfo(null);
+            setAuthState('authenticated');
+          }}
+        />
       </Suspense>
     );
   }
@@ -329,7 +353,6 @@ export function App() {
   const runningCount = liveJobs.filter(
     (j) => j.status === 'running' || j.status === 'queued'
   ).length;
-  const overview = overviewQuery.data;
 
   const badgeForKey = (key: NavKey): number | null => {
     if (key === 'tasks' && runningCount > 0) return runningCount;
@@ -467,10 +490,10 @@ export function App() {
           </Flex>
           <Typography.Text
             type="secondary"
-            ellipsis={{ tooltip: overview?.public_url }}
+            ellipsis={{ tooltip: overview?.public_url ? resolvedPublicUrl : undefined }}
             style={{ fontFamily: 'monospace', fontSize: 11, display: 'block' }}
           >
-            {overview?.public_url || '-'}
+            {overview?.public_url ? resolvedPublicUrl : '-'}
           </Typography.Text>
         </div>
       )}

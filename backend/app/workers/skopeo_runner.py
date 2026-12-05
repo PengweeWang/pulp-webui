@@ -51,7 +51,7 @@ async def push_archive_images(
         # Write temporary authfile so password does not appear in process argv
         auth_file = temp_dir / "auth.json"
         creds_b64 = base64.b64encode(
-            f"{settings.pulp_username}:{settings.pulp_password}".encode("utf-8")
+            f"{settings.pulp_username}:{settings.resolved_pulp_password()}".encode("utf-8")
         ).decode("ascii")
         auth_file.write_text(
             json.dumps({"auths": {registry_host: {"auth": creds_b64}}}),

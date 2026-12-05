@@ -1,0 +1,22 @@
+services:
+  pulp-one:
+    image: ghcr.io/pengweewang/pulp-one:latest
+    container_name: pulp-one
+    restart: unless-stopped
+    ports:
+      # 单端口同时提供制品源访问（/pulp/content, /pypi, /v2）与 Web 控制台（/webui/）
+      - "8086:80"
+    environment:
+      # 首次部署可不设密码：启动后打开 http://<服务器IP>:8086/webui/ 会自动提示初始化密码；
+      # 若需跳过网页向导，也可直接配置 WEBUI_PULP_PASSWORD（或 PULP_DEFAULT_ADMIN_PASSWORD）
+      # WEBUI_PULP_PASSWORD: "YourStrongPassword"
+      # 正式内网部署建议设为外部客户端实际可达的服务器地址，以确保 pip/docker 重定向地址正确
+      # PULP_CONTENT_ORIGIN: "http://192.168.10.20:8086"
+      TZ: "Asia/Shanghai"
+    volumes:
+      - ./pulp/settings:/etc/pulp
+      - ./pulp/pulp_storage:/var/lib/pulp
+      - ./pulp/pgsql:/var/lib/pgsql
+      - ./pulp/containers:/var/lib/containers
+      - ./import:/import
+      - ./webui-data:/data

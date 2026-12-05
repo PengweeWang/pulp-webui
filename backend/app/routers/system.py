@@ -3,7 +3,7 @@
 import asyncio
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
 from app.auth import require_admin
@@ -25,11 +25,16 @@ class ProbeUrlRequest(BaseModel):
 
 
 @router.get("/overview", dependencies=[Depends(require_admin)])
-async def system_overview() -> dict[str, Any]:
+async def system_overview(request: Request) -> dict[str, Any]:
     client = get_pulp_client()
     settings = get_settings()
     status_data = await client.status()
     public_url = await client.resolved_public_url()
+    if public_url == "auto":
+        host = request.headers.get("x-forwarded-host") or request.headers.get("host")
+        proto = request.headers.get("x-forwarded-proto") or request.url.scheme
+        if host:
+            public_url = f"{proto}://{host}".rstrip("/")
 
     # Fetch counts across all 5 ecosystems concurrently
     (

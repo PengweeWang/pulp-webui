@@ -70,7 +70,7 @@ async def ensure_cache_hydrated(
         if ctx:
             ctx.log(f"从 Pulp 同步 {len(missing_or_stale)} 个现有频道文件到本地工作区...")
         async with httpx.AsyncClient(
-            auth=(client.settings.pulp_username, client.settings.pulp_password),
+            auth=(client.settings.pulp_username, client.settings.resolved_pulp_password()),
             verify=not client.settings.pulp_insecure_ssl,
             follow_redirects=True,
             timeout=120.0,

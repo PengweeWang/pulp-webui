@@ -34,7 +34,7 @@ import {
 import type { ColumnsType } from 'antd/es/table';
 import { apiFetch, formatBytes } from '../api/client';
 import { JobCard } from '../components/TaskDrawer';
-import { useActionFeedback } from '../hooks/useWorkspace';
+import { useActionFeedback, usePublicEndpoints } from '../hooks/useWorkspace';
 import type { Job, SystemOverview } from '../types/api';
 
 interface DashboardPageProps {
@@ -169,6 +169,7 @@ export function DashboardPage({ onNavigate, onOpenTaskDrawer }: DashboardPagePro
     },
   ];
 
+  const { publicUrl: resolvedPublicUrl } = usePublicEndpoints(data?.public_url);
   const cleanupBusy = isBusy('orphan-cleanup');
 
   return (
@@ -180,7 +181,7 @@ export function DashboardPage({ onNavigate, onOpenTaskDrawer }: DashboardPagePro
           </Typography.Title>
           {data?.public_url && (
             <Typography.Text type="secondary" style={{ fontFamily: 'monospace', fontSize: 12 }}>
-              {data.public_url}
+              {resolvedPublicUrl}
             </Typography.Text>
           )}
         </Space>

@@ -56,13 +56,20 @@ import type {
 
 const PAGE_SIZE = 50;
 
+const CODENAME_HINTS: ReadonlyArray<readonly [string[], string]> = [
+  [['24', 'noble'], 'noble'],
+  [['22', 'jammy'], 'jammy'],
+  [['20', 'focal'], 'focal'],
+  [['18', 'bionic'], 'bionic'],
+  [['12', 'bookworm'], 'bookworm'],
+  [['11', 'bullseye'], 'bullseye'],
+];
+
 function inferCodenameFromRepo(repoName: string): string {
   const lower = repoName.toLowerCase();
-  if (lower.includes('24') || lower.includes('noble')) return 'noble';
-  if (lower.includes('22') || lower.includes('jammy')) return 'jammy';
-  if (lower.includes('20') || lower.includes('focal')) return 'focal';
-  if (lower.includes('bookworm') || lower.includes('12')) return 'bookworm';
-  if (lower.includes('bullseye') || lower.includes('11')) return 'bullseye';
+  for (const [tokens, codename] of CODENAME_HINTS) {
+    if (tokens.some((t) => lower.includes(t))) return codename;
+  }
   return 'noble';
 }
 
@@ -750,7 +757,7 @@ export function DebPage({
                           size="small"
                           value={setupCodename}
                           onChange={(e) => setSetupCodename(e.target.value)}
-                          placeholder="noble / jammy / focal"
+                          placeholder="noble / jammy / focal / bionic"
                         />
                       </Col>
                       <Col xs={24} sm={12} md={8}>
@@ -803,7 +810,7 @@ export function DebPage({
               <Input
                 value={importCodename}
                 onChange={(e) => setImportCodename(e.target.value)}
-                placeholder="noble / jammy / focal"
+                placeholder="noble / jammy / focal / bionic"
                 autoCorrect="off"
                 autoCapitalize="none"
                 spellCheck={false}

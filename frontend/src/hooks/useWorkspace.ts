@@ -122,10 +122,15 @@ export function useInvalidateOnJob(
   }, [lastCompletedId, qc]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-/** Safely derive hostname and host from Pulp public_url. */
+/** Safely derive hostname and host from Pulp public_url (supports 'auto' -> current origin). */
 export function usePublicEndpoints(rawUrl?: string, fallbackUrl = 'http://127.0.0.1:18086') {
   return useMemo(() => {
-    const publicUrl = (rawUrl || fallbackUrl).replace(/\/+$/, '');
+    const trimmed = (rawUrl || '').trim();
+    const effective =
+      trimmed.toLowerCase() === 'auto' && typeof window !== 'undefined'
+        ? window.location.origin
+        : trimmed || fallbackUrl;
+    const publicUrl = effective.replace(/\/+$/, '');
     try {
       const u = new URL(publicUrl);
       return { publicUrl, hostname: u.hostname, host: u.host };
