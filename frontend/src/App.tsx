@@ -244,6 +244,8 @@ export function App() {
     enabled: authState === 'authenticated',
     refetchInterval: 20000,
   });
+  const overview = overviewQuery.data;
+  const { publicUrl: resolvedPublicUrl } = usePublicEndpoints(overview?.public_url);
 
   useEffect(() => {
     if (authState !== 'authenticated') return;
@@ -332,9 +334,6 @@ export function App() {
       </Flex>
     );
   }
-
-  const overview = overviewQuery.data;
-  const { publicUrl: resolvedPublicUrl } = usePublicEndpoints(overview?.public_url);
 
   if (authState === 'unauthenticated') {
     return (

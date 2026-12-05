@@ -63,6 +63,7 @@ export function DashboardPage({ onNavigate, onOpenTaskDrawer }: DashboardPagePro
   });
 
   const data = overviewQuery.data;
+  const { publicUrl: resolvedPublicUrl } = usePublicEndpoints(data?.public_url);
   const storage = data?.storage || {};
   const usedPct =
     storage.total && storage.used ? Math.round((storage.used / storage.total) * 100) : 0;
@@ -169,7 +170,6 @@ export function DashboardPage({ onNavigate, onOpenTaskDrawer }: DashboardPagePro
     },
   ];
 
-  const { publicUrl: resolvedPublicUrl } = usePublicEndpoints(data?.public_url);
   const cleanupBusy = isBusy('orphan-cleanup');
 
   return (
